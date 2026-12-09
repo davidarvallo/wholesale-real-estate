@@ -1,0 +1,1 @@
+{"name":"wholesale-real-estate","version":"0.2.0","private":true,"type":"module","engines":{"node":"22.x"},"scripts":{"build":"node scripts/build.mjs","test":"node --test scripts/*.test.mjs"}}
