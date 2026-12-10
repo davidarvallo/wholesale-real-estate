@@ -118,6 +118,11 @@ function propertyFilters(){
 function sourceSearch(query){
  return esc("https://www.google.com/search?"+new URLSearchParams({q:query}));
 }
+function actionQueue(){
+ const items=followUpQueue(rows,workspace?.data.buyers||[]);
+ const list=items.slice(0,25).map(task=>'<div class="deal-row"><div><strong>'+esc(task.title)+'</strong><small>'+esc(task.detail)+' · '+esc(task.overdue?"Overdue "+task.date:"Due today")+'</small></div><button class="secondary" '+(task.destination==="Buyers"?'data-due-buyer':'data-due-deal')+'="'+esc(task.id)+'" data-due-page="'+esc(task.destination)+'">Open</button></div>').join("");
+ return card("Due and overdue",list+(items.length>25?'<p class="muted">'+(items.length-25)+' additional tasks are due.</p>':"")||'<p class="muted">No follow-ups or deal deadlines due today.</p>');
+}
 function highestPotential() {
  return rows.filter(row => !["Closed","Passed"].includes(row.data.stage)).map(row => ({row,spread:evaluate(row.data).spread}))
   .sort((a,b)=>(b.spread ?? -Infinity)-(a.spread ?? -Infinity)).slice(0,5).map(({row,spread}) =>
@@ -141,7 +146,7 @@ function render(){
  const p=current(),c=draft?evaluate(draft):null;
  if(page==="Overview"){
   const active=rows.filter(x=>["Qualified","Offer prepared","Under contract","Buyer review","Closing"].includes(x.data.stage));
-  h=heading("Deal command center","Find, evaluate and move properties through your wholesale pipeline.")+'<section class="hero"><div class="hero-decoration"></div><div class="hero-content"><div class="eyebrow">PROPERTY INTAKE</div><h2>Every deal starts with an address.</h2><p>Submit a property to launch a new deal workspace.</p>'+intake()+'</div></section><div class="stats">'+stat("Properties tracked",rows.length,"Your property portfolio")+stat("Active opportunities",active.length,"Qualified or in progress")+stat("Target fee pipeline",money(active.reduce((n,x)=>n+x.data.fee,0)),"Unrealized targets")+stat("Closed deals",rows.filter(x=>x.data.stage==="Closed").length,"Marked closed")+'</div><div class="dashboard-grid">'+card("Highest-potential saved deals",highestPotential()||'<div class="empty-state"><h3>No properties yet</h3><p>Add an address above to build your pipeline.</p></div>')+card("Action center",rows.slice(0,4).map(rowHTML).join("")+'<div class="action-item"><span class="action-circle amber"></span><div><strong>Property data '+(provider.rentcast?'connected':'setup')+'</strong><small>'+(provider.rentcast?'Live research available':'RentCast API key required')+'</small></div></div><button class="secondary full" data-nav="Settings">Review integrations</button>')+'</div>'+discoveryCard();
+  h=heading("Deal command center","Find, evaluate and move properties through your wholesale pipeline.") +actionQueue()+'<section class="hero"><div class="hero-decoration"></div><div class="hero-content"><div class="eyebrow">PROPERTY INTAKE</div><h2>Every deal starts with an address.</h2><p>Submit a property to launch a new deal workspace.</p>'+intake()+'</div></section><div class="stats">'+stat("Properties tracked",rows.length,"Your property portfolio")+stat("Active opportunities",active.length,"Qualified or in progress")+stat("Target fee pipeline",money(active.reduce((n,x)=>n+x.data.fee,0)),"Unrealized targets")+stat("Closed deals",rows.filter(x=>x.data.stage==="Closed").length,"Marked closed")+'</div><div class="dashboard-grid">'+card("Highest-potential saved deals",highestPotential()||'<div class="empty-state"><h3>No properties yet</h3><p>Add an address above to build your pipeline.</p></div>')+card("Action center",rows.slice(0,4).map(rowHTML).join("")+'<div class="action-item"><span class="action-circle amber"></span><div><strong>Property data '+(provider.rentcast?'connected':'setup')+'</strong><small>'+(provider.rentcast?'Live research available':'RentCast API key required')+'</small></div></div><button class="secondary full" data-nav="Settings">Review integrations</button>')+'</div>'+discoveryCard();
  } else if(page==="Properties"){
   h=heading("Properties","All submitted opportunities and research records.")+card("Add property",intake())+card("Saved properties",rows.length?rows.map(rowHTML).join(""):'<p class="muted">No saved properties yet.</p>');
  }else if(page==="Discover"){
@@ -171,7 +176,7 @@ function render(){
   h=heading(page,p?esc(p.address):"Choose a property to begin.")+(p&&draft?picker():promptEmpty());
   if(p&&draft&&c&&page==="Deal analyzer"){
    h+='<div class="stats" id="stats">'+calcStats(c)+'</div>';
-   h+='<div id="deal-snapshot">'+dealSnapshot(draft)+'</div>'+listingReview(p,draft)+blockerCard(draft)+briefingCard(draft);
+   h+='<div id="deal-snapshot">'+dealSnapshot(draft)+'</div>'+listingReview(p,draft)+blockerCard(draft)+upfrontCard(draft)+briefingCard(draft);
    h+=screeningCard(draft);
    h+=card("Property intelligence",'<button class="secondary" data-act="research" '+(!provider.rentcast?"disabled":"")+'>Research this property (up to 2 requests)</button><p class="muted">'+(draft.provider?'Data retrieved '+esc(draft.provider.fetchedAt):"No provider evidence stored. Connect RentCast or enter verified evidence manually.")+'</p>'+(draft.provider?'<details><summary>Raw provider data and comparable listings</summary><pre>'+esc(JSON.stringify(draft.provider,null,2))+'</pre></details><p class="muted">Provider market estimate must be reviewed before entering ARV.</p>':""));
    h+='<div class="dashboard-grid equal">'+card("Valuation & renovation",'<div class="grid2">'+field("Asking price","asking",draft.asking,"number")+field("Subject square feet","sqft",draft.sqft,"number")+field("ARV (blank to use comps)","arv",draft.arv,"number")+field("Estimated repairs","repairs",draft.repairs,"number")+'</div>'+field("ARV evidence","arvSource",draft.arvSource)+field("Repair evidence","repairSource",draft.repairSource))+card("Offer economics",'<div class="grid2">'+[["Buyer closing costs","closingCosts"],["Holding costs","holdingCosts"],["Resale costs","resaleCosts"],["Investor profit target","investorProfit"],["Assignment fee","fee"],["Opening discount (%)","openingDiscount"]].map(([l,k])=>field(l,k,draft[k],"number")).join("")+'</div><div class="result"><span>Spread at asking price</span><strong id="spread">'+money(c.spread)+'</strong></div>')+'</div>';
@@ -179,7 +184,7 @@ function render(){
    h+=outreachCard(p,draft);
    h+=card("Next decision",'<div class="grid2"><label class="field"><span>Stage</span><select data-key="stage">'+stages.map(s=>'<option '+(s===draft.stage?'selected':'')+'>'+s+'</option>').join("")+'</select></label>'+field("Next action","nextStep",draft.nextStep)+field("Deadline","deadline",draft.deadline,"date")+'</div><label class="field"><span>Research & negotiation notes</span><textarea rows="4" data-key="notes">'+esc(draft.notes)+'</textarea></label><button class="primary" data-act="save">Save deal</button>');
   }else if(p&&draft&&page==="People"){
-   h+=contactDesk(p,draft,c)+directoryMatches(p,draft);
+   h+=contactDesk(p,draft,c)+directoryMatches(p,draft)+contactHistoryCard(draft);
    h+=card("Seller information",'<div class="grid2">'+field("Owner / seller","seller.name",draft.seller.name)+field("Authorized contact","seller.contact",draft.seller.contact)+'</div>'+field("Ownership & contact history","seller.notes",draft.seller.notes)+'<label class="check"><input type="checkbox" data-key="seller.verified" '+(draft.seller.verified?"checked":"")+'> Ownership verified</label><p class="muted">Skip tracing requires a provider.</p>');
    h+=card("Potential cash buyers",draft.buyers.map((x,i)=>'<div class="deal-row"><div><strong>'+esc(x.name)+'</strong><small>'+esc(x.contact)+' · '+money(x.maxPrice)+' · '+(x.verified?"Qualified":"Unverified")+'</small><small>'+esc(x.notes)+'</small>'+buyerStatusField(x,i)+'</div><span class="badge">'+(x.verified&&draft.asking!==null&&c.buyerCeiling!==null&&x.maxPrice!==null&&Math.min(x.maxPrice,c.buyerCeiling)>=draft.asking+draft.fee?"Possible match":"Needs review")+'</span><button class="secondary" data-buyer-remove="'+i+'">Remove</button></div>').join("")+'<form id="buyer"><div class="grid2">'+field("Name","buyer-name","","text",'name="name" required')+field("Business contact","buyer-contact","","text",'name="contact"')+field("Maximum purchase price","buyer-price","","number",'name="maxPrice"')+field("Criteria / verification","buyer-notes","","text",'name="notes"')+'</div><label class="check"><input name="verified" type="checkbox"> Buyer qualified</label><button class="secondary">＋ Add buyer</button></form><p class="muted">Add a buyer here or reuse a buyer from another deal above.</p><button class="primary" data-act="save">Save contact changes</button>');
   }else if(p&&draft&&page==="Documents"){
@@ -244,6 +249,28 @@ function blockerCard(d){
  const items=dealBlockers(d);
  return card("What could stop this deal?",items.length?'<ul>'+items.map(item=>'<li>'+esc(item)+'</li>').join("")+'</ul>':'<p>The basic checks are documented. Confirm title, current costs and closing terms before committing.</p>');
 }
+function upfrontCard(d){
+ const risk=d.upfrontRisk||{};
+ const total=upfrontExposure(risk);
+ const fields=[["earnestAtRisk","Earnest money you could lose"],["inspection","Inspection and due diligence"],["other","Other nonrefundable costs"]];
+ return card("Cash at risk before closing",'<form id="upfront-risk"><div class="grid3">'+fields.map(([key,label])=>field(label,"risk-"+key,risk[key],"number",'name="'+key+'" step="0.01" max="100000000"')).join("")+
+ '</div><p class="muted">'+(total===null?"Enter a verified amount for each line. Use zero for costs that don’t apply.":"Estimated cash at risk: "+money(total))+'</p><button class="secondary">Save upfront costs</button></form>');
+}
+function contactHistoryCard(d){
+ const options=values=>values.map(value=>'<option>'+esc(value)+'</option>').join("");
+ const history=(d.contactHistory||[]).slice().reverse().map(entry=>'<div class="deal-row"><div><strong>'+esc(entry.party+" · "+entry.outcome)+'</strong><small>'+esc(entry.date+" · "+entry.channel)+'</small><small>'+esc(entry.notes)+'</small></div></div>').join("");
+ const status=d.seller.doNotContact?'<p><strong>Seller marked do not contact.</strong></p>':"";
+ return card("Contact history and follow-ups",status+'<form id="contact-history"><div class="grid2">'+
+  '<label class="field"><span>Who</span><select name="party">'+options(contactParties)+'</select></label>'+
+  '<label class="field"><span>Channel</span><select name="channel">'+options(contactChannels)+'</select></label>'+
+  '<label class="field"><span>Outcome</span><select name="outcome">'+options(contactOutcomes)+'</select></label>'+
+  '<label class="field"><span>Contact date</span><input name="date" type="date" required value="'+businessDay()+'"></label>'+
+  '<label class="field"><span>Next seller follow-up</span><input name="followUp" type="date"></label></div>'+
+  '<label class="field"><span>Notes</span><textarea name="notes" maxlength="1500" rows="3"></textarea></label><button class="primary">Log contact</button></form>'+
+  '<div class="grid2">'+field("Scheduled seller follow-up","seller.followUp",d.seller.followUp,"date")+
+  '<label class="check"><input type="checkbox" data-key="seller.doNotContact" '+(d.seller.doNotContact?"checked":"")+'> Do not contact seller</label></div><button class="secondary" data-act="save">Save follow-up settings</button>'+
+  (history||'<p class="muted">No contact history for this deal yet.</p>'));
+}
 function outreachCard(property,d){
  const address=property.address;
  const seller="Hi, I’m looking at "+address+". Is it still available? Can you confirm what comes with the sale, what repairs are needed, and your preferred timeline? Thanks.";
@@ -251,7 +278,7 @@ function outreachCard(property,d){
  const buyer="Hi, I’m reviewing a fixer at "+address+". Does this location and repair scope fit your buy box? If so, what price range and closing timeline would you consider? I can share the listing and verified details.";
  const buyerEs="Hola, estoy revisando una propiedad que necesita reparaciones en "+address+". ¿La ubicación y el alcance de las reparaciones encajan con sus criterios de compra? ¿Qué rango de precio y plazo de cierre consideraría?";
  const draftBox=(id,title,value)=>'<label class="field"><span>'+title+'</span><textarea id="'+id+'" rows="3" readonly>'+esc(value)+'</textarea></label><button class="secondary" data-copy-draft="'+id+'">Copy draft</button>';
- return card("Outreach drafts",'<details><summary>Seller and buyer messages in English and Spanish</summary>'+draftBox("seller-en","Seller · English",seller)+draftBox("seller-es","Seller · Spanish",sellerEs)+draftBox("buyer-en","Buyer · English",buyer)+draftBox("buyer-es","Buyer · Spanish",buyerEs)+'</details>');
+ return card("Outreach drafts",'<details><summary>Seller and buyer messages in English and Spanish</summary>'+(d.seller.doNotContact?'<p>Seller marked do not contact.</p>':draftBox("seller-en","Seller · English",seller)+draftBox("seller-es","Seller · Spanish",sellerEs))+draftBox("buyer-en","Buyer · English",buyer)+draftBox("buyer-es","Buyer · Spanish",buyerEs)+'</details>');
 }
 function contactDesk(property,d,c){
  const location=property.address.split(",").slice(-2).join(",").trim();
@@ -367,6 +394,9 @@ async function run(fn){if(busy)return;busy=true;try{await fn()}catch(e){banner(e
 document.addEventListener("click",e=>{
  const b=e.target.closest("button");if(!b)return;
  if(b.dataset.nav){nav(b.dataset.nav);return}if(b.dataset.select){select(b.dataset.select);return}
+ if(b.dataset.dueDeal){select(b.dataset.dueDeal,b.dataset.duePage);return;}
+ if(b.dataset.dueBuyer){editingBuyer=b.dataset.dueBuyer;nav("Buyers");return;}
+
  if(b.dataset.buyBox){
   if(b.dataset.buyBox==="save"){const filters=filterValues(b.form);searchFilters=filters;run(()=>saveWorkspace({...workspace.data,buyBox:filters}));}
   else{searchFilters=b.dataset.buyBox==="load"&&workspace?.data.buyBox?structuredClone(workspace.data.buyBox):resetBuyBox();render();}
@@ -412,7 +442,7 @@ document.addEventListener("click",e=>{
  if(b.dataset.act==="ai")run(async()=>{const p=current();if(!p)return;const id=p.id;if(JSON.stringify(draft)!==JSON.stringify(p.data))await save();if(selected!==id)return;banner("Generating AI briefing…");const a=await api("/api/analysis","POST",{id});if(selected!==id)return; if(current().revision!==a.revision)throw Error("Property changed; generate again.");draft.aiBriefing=a;await save();banner("AI briefing saved.");});if(b.dataset.act==="save")run(()=>save());if(b.dataset.act==="research")run(()=>collect());if(b.dataset.act==="download"&&ready()){const a=document.createElement("a");const url=URL.createObjectURL(new Blob([documentText()],{type:"text/plain"}));a.href=url;a.download="offer-worksheet.txt";a.click();URL.revokeObjectURL(url)}
 });
 document.addEventListener("input",e=>{
- const el=e.target,k=el.dataset.key;if(!draft||!k||k.startsWith("comp-")||k.startsWith("buyer-")||["city","state"].includes(k))return;
+ const el=e.target,k=el.dataset.key;if(!draft||!k||k.startsWith("comp-")||k.startsWith("buyer-")||k.startsWith("risk-")||["city","state"].includes(k))return;
  let value=el.type==="checkbox"?el.checked:el.type==="number"?num(el.value):el.value;
  if(el.type==="number"&&!["asking","arv","repairs"].includes(k))value=value??0;
  if(k.startsWith("seller."))draft.seller[k.split(".")[1]]=value;else draft[k]=value;
@@ -444,6 +474,24 @@ document.addEventListener("submit",e=>{
   const file=f.get("csv");
   if(!file||typeof file.text!=="function"||file.size>200000)throw Error("Choose a buyer CSV under 200 KB.");
   buyerImport=parseBuyerCsv(await file.text());render();
+ });
+ if(id==="upfront-risk")run(async()=>{
+  if(!draft)return;
+  const upfrontRisk=Object.fromEntries(["earnestAtRisk","inspection","other"].map(key=>[key,num(String(f.get(key)||""))]));
+  await save({...draft,upfrontRisk});
+ });
+ if(id==="contact-history")run(async()=>{
+  if(!draft)return;
+  const date=String(f.get("date")||""),party=String(f.get("party")||""),channel=String(f.get("channel")||""),outcome=String(f.get("outcome")||"");
+  const followUp=String(f.get("followUp")||""),notes=String(f.get("notes")||"").trim();
+  if(!isDateOnly(date)||date>businessDay())throw Error("Enter a contact date no later than today.");
+  if(followUp&&(!isDateOnly(followUp)||followUp<date||party!=="Seller"))throw Error("A seller follow-up must be on or after the seller contact date.");
+  if((draft.contactHistory||[]).length>=100)throw Error("This deal has reached its 100-entry contact history limit.");
+  const updated=structuredClone(draft);
+  updated.contactHistory=[...(updated.contactHistory||[]),{date,party,channel,outcome,notes}];
+  if(party==="Seller"&&outcome==="Opted out"){updated.seller.doNotContact=true;updated.seller.followUp="";}
+  else if(party==="Seller"&&followUp&&!updated.seller.doNotContact)updated.seller.followUp=followUp;
+  await save(updated);
  });
  if(id==="directory-buyer")run(async()=>{
   if(!workspace)return;
