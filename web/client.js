@@ -106,16 +106,17 @@ function render(){
   h=heading("Properties","All submitted opportunities and research records.")+card("Add property",intake())+card("Saved properties",rows.length?rows.map(rowHTML).join(""):'<p class="muted">No saved properties yet.</p>');
  }else if(page==="Discover"){
   h=heading("Fixer property discovery","Search nationwide without using property research requests.")+card("Choose a market",'<form id="discover">'+marketPicker()+'<button class="primary" name="mode" value="in-site">Find fixer leads</button> <button class="secondary" name="mode" value="public">Build free search links</button></form><p class="muted">Choose a state for a statewide search, or narrow it to a city or county. Nationwide samples multiple markets. In-site search uses the connected OpenAI account and is limited to 30 searches per UTC month. Free links remain available.</p>');
+  h+=card("Default buy box",'<p><strong>Single-family houses with land included</strong> · 2–4 bedrooms preferred · No fixed purchase price ceiling</p><p>Look for substantial repairs, such as a roof replacement or deferred maintenance. Fire, structural and foundation issues rank lower. Every match needs condition evidence from its source.</p>');
   if(searched){
    const market=[searchCity,searchState].filter(Boolean).join(", ")||"United States";
    const searches=[
-    ["Fixers advertised for sale",market+' house for sale ("fixer upper" OR "full rehab" OR "major repairs")'],
+    ["Single-family fixers for sale",market+' "single family" house for sale ("fixer upper" OR "full rehab" OR "major repairs" OR "needs a new roof") -condo -manufactured'],
     ["County public sale and code records",market+' county (probate real estate sale OR tax deed auction OR vacant building code enforcement) official'],
     ["Local investor inventories",market+' real estate investor ("off market" OR "fix and flip") properties for sale']
    ];
    if(webSearchStatus||webLeads.length){
     h+=card("Fixer leads",'<p class="muted">'+esc(webSearchStatus||"Review the source for current availability and property condition.")+'</p>'+webLeads.map((lead,i)=>
-     '<div class="deal-row"><div><strong>'+esc(lead.address)+'</strong><small>'+money(lead.asking)+'</small><small>Reported condition: '+esc(lead.conditionEvidence)+'</small><small>'+listingLink(lead.address,lead.sourceUrl)+'</small></div><button class="secondary" data-web-lead="'+i+'">Save lead</button></div>'
+     '<div class="deal-row"><div><strong>'+esc(lead.address)+'</strong><small>'+money(lead.asking)+(lead.bedrooms?' · '+esc(lead.bedrooms)+' beds':'')+' · Single-family</small><small>Reported condition: '+esc(lead.conditionEvidence)+'</small>'+(lead.complex?'<small>Major damage: get a specialist estimate.</small>':'')+'<small>'+listingLink(lead.address,lead.sourceUrl)+'</small></div><button class="secondary" data-web-lead="'+i+'">Save lead</button></div>'
     ).join(""));
    }
    h+=card("Search sources",searches.map(([label,query])=>'<p><a target="_blank" rel="noopener noreferrer" href="'+sourceSearch(query)+'">'+esc(label)+'</a></p>').join("")+'<p class="muted">Review results on the original site. Save a promising address with its listing or record URL.</p><button class="secondary" data-nav="Properties">Save a shortlisted property</button>');
