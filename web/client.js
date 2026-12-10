@@ -1,6 +1,6 @@
 const pages=["Overview","Properties","Discover","Deal analyzer","People","Pipeline","Documents","Learning","Settings"];
 const symbols=["▦","⌂","⌕","▤","♙","▥","▧","◎","⚙"];
-let rows=[],selected=null,draft=null,page="Overview",provider={rentcast:false,monthlyLimit:50},searchCity="",searchState="",marketState="",marketArea="",marketStatus="",marketOptions=null,searched=false,webLeads=[],webSearchStatus="",busy=false;
+let rows=[],selected=null,draft=null,page="Overview",provider={rentcast:false,monthlyLimit:50},searchCity="",searchState="",marketState="",marketArea="",marketStatus="",marketOptions=null,searched=false,webLeads=[],webSearchStatus="",searchFilters={propertyType:"single_family",landStatus:"included",excludeMajor:true,repairs:[],zip:""},busy=false;
 const $=id=>document.getElementById(id),esc=x=>String(x??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 const money=n=>n==null?"—":new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(n);
 const num=v=>v.trim()===""?null:Number(v);
@@ -75,6 +75,23 @@ async function loadMarketOptions(state){
  }
  if(page==="Discover")render();
 }
+const propertyLabels={single_family:"Single-family",townhouse:"Townhouse",multifamily:"Multifamily",manufactured:"Manufactured home"};
+const repairLabels={roof:"Roof",deferred:"Deferred maintenance",rehab:"Full rehab",water:"Water damage",fire:"Fire damage",structural:"Foundation or structural"};
+function filterValues(form){
+ const values=new FormData(form);
+ const result={zip:String(values.get("zip")||"").trim(),propertyType:values.get("propertyType"),landStatus:values.get("landStatus"),excludeMajor:values.has("excludeMajor"),priceCut:values.has("priceCut"),repairs:values.getAll("repairs")};
+ for(const key of ["maxPrice","minBeds","minBaths","minSqft","minDays"])result[key]=num(values.get(key));
+ return result;
+}
+function propertyFilters(){
+ const f=searchFilters;
+ const choice=(name,options)=>'<select name="'+name+'">'+Object.entries(options).map(([value,label])=>'<option value="'+value+'" '+(f[name]===value?"selected":"")+'>'+label+'</option>').join("")+'</select>';
+ const check=(name,label,value=null)=>'<label class="check"><input type="checkbox" name="'+name+'" '+(value?'value="'+value+'"':"")+' '+((value?f.repairs.includes(value):f[name])?"checked":"")+'>'+label+'</label>';
+ const number=(name,label)=>field(label,"filter-"+name,f[name],"number",'name="'+name+'" '+(name==="minBaths"?'step="0.5"':""));
+ return '<details open><summary>Property and condition filters</summary><div class="grid2"><label class="field"><span>Property type</span>'+choice("propertyType",propertyLabels)+'</label><label class="field"><span>Land</span>'+choice("landStatus",{included:"Land included",leased:"Leased lot"})+'</label>'+
+ number("maxPrice","Maximum asking price")+number("minBeds","Minimum bedrooms")+number("minBaths","Minimum bathrooms")+number("minSqft","Minimum square feet")+number("minDays","Minimum days listed")+'</div>'+
+ '<div class="grid2">'+Object.entries(repairLabels).map(([key,label])=>check("repairs",label,key)).join("")+check("excludeMajor","Exclude major fire, foundation and structural damage")+check("priceCut","Require a recorded price cut")+'</div><p class="muted">Selected repair types match any choice. Other filters are required.</p></details>';
+}
 function sourceSearch(query){
  return esc("https://www.google.com/search?"+new URLSearchParams({q:query}));
 }
@@ -105,10 +122,9 @@ function render(){
  } else if(page==="Properties"){
   h=heading("Properties","All submitted opportunities and research records.")+card("Add property",intake())+card("Saved properties",rows.length?rows.map(rowHTML).join(""):'<p class="muted">No saved properties yet.</p>');
  }else if(page==="Discover"){
-  h=heading("Fixer property discovery","Search nationwide without using property research requests.")+card("Choose a market",'<form id="discover">'+marketPicker()+'<button class="primary" name="mode" value="in-site">Find fixer leads</button> <button class="secondary" name="mode" value="public">Build free search links</button></form><p class="muted">Choose a state for a statewide search, or narrow it to a city or county. Nationwide samples multiple markets. In-site search uses the connected OpenAI account and is limited to 30 searches per UTC month. Free links remain available.</p>');
-  h+=card("Default buy box",'<p><strong>Single-family houses with land included</strong> · 2–4 bedrooms preferred · No fixed purchase price ceiling</p><p>Look for substantial repairs, such as a roof replacement or deferred maintenance. Fire, structural and foundation issues rank lower. Every match needs condition evidence from its source.</p>');
+  h=heading("Fixer property discovery","Search nationwide without using property research requests.")+card("Choose a market",'<form id="discover">'+marketPicker()+field("ZIP code (optional)","filter-zip",searchFilters.zip,"text",'name="zip" inputmode="numeric" maxlength="5" pattern="[0-9]{5}"')+propertyFilters()+'<button class="primary" name="mode" value="in-site">Find fixer leads</button> <button class="secondary" name="mode" value="public">Build free search links</button></form><p class="muted">Choose a state for a statewide search, or narrow it to a city or county. Nationwide samples multiple markets. In-site search uses the connected OpenAI account and is limited to 30 searches per UTC month. Free links remain available.</p>');
   if(searched){
-   const market=[searchCity,searchState].filter(Boolean).join(", ")||"United States";
+   const market=[searchCity,searchState,searchFilters.zip].filter(Boolean).join(", ")||"United States";
    const searches=[
     ["Single-family fixers for sale",market+' "single family" house for sale ("fixer upper" OR "full rehab" OR "major repairs" OR "needs a new roof") -condo -manufactured'],
     ["County public sale and code records",market+' county (probate real estate sale OR tax deed auction OR vacant building code enforcement) official'],
@@ -116,7 +132,7 @@ function render(){
    ];
    if(webSearchStatus||webLeads.length){
     h+=card("Fixer leads",'<p class="muted">'+esc(webSearchStatus||"Review the source for current availability and property condition.")+'</p>'+webLeads.map((lead,i)=>
-     '<div class="deal-row"><div><strong>'+esc(lead.address)+'</strong><small>'+money(lead.asking)+(lead.bedrooms?' · '+esc(lead.bedrooms)+' beds':'')+' · Single-family</small><small>Reported condition: '+esc(lead.conditionEvidence)+'</small>'+motivationDetails(lead)+(lead.complex?'<small>Major damage: get a specialist estimate.</small>':'')+'<small>'+listingLink(lead.address,lead.sourceUrl)+'</small></div><button class="secondary" data-web-lead="'+i+'">Save lead</button></div>'
+     '<div class="deal-row"><div><strong>'+esc(lead.address)+'</strong><small>'+money(lead.asking)+(lead.bedrooms?' · '+esc(lead.bedrooms)+' beds':'')+' · '+esc(propertyLabels[lead.propertyType]||'Residential')+'</small><small>Reported condition: '+esc(lead.conditionEvidence)+'</small>'+motivationDetails(lead)+(lead.complex?'<small>Major damage: get a specialist estimate.</small>':'')+'<small>'+listingLink(lead.address,lead.sourceUrl)+'</small></div><button class="secondary" data-web-lead="'+i+'">Save lead</button></div>'
     ).join(""));
    }
    h+=card("Search sources",searches.map(([label,query])=>'<p><a target="_blank" rel="noopener noreferrer" href="'+sourceSearch(query)+'">'+esc(label)+'</a></p>').join("")+'<p class="muted">Review results on the original site. Save a promising address with its listing or record URL.</p><button class="secondary" data-nav="Properties">Save a shortlisted property</button>');
@@ -134,8 +150,9 @@ function render(){
    h+=card("Comparable sales",'<p class="muted">Three sourced, renovated sold comps are required for a comp estimate. Verify condition and similarity.</p>'+draft.comps.map((x,i)=>'<div class="deal-row"><div><strong>'+esc(x.address)+'</strong><small>'+money(x.price)+' · '+x.sqft+' sqft · '+esc(x.soldDate)+' · '+esc(x.source)+'</small></div><button class="secondary" data-comp-remove="'+i+'">Remove</button></div>').join("")+'<form id="comp"><div class="grid3">'+field("Address","comp-address","","text",'name="address" required')+field("Sold price","comp-price","","number",'name="price" required min="1"')+field("Square feet","comp-sqft","","number",'name="sqft" required min="1"')+field("Sold date","comp-date","","date",'name="soldDate" required')+field("Source","comp-source","","text",'name="source" required')+'<label class="check"><input type="checkbox" name="renovated"> Renovated condition verified</label></div><button class="secondary">＋ Add comp</button></form>');
    h+=card("Next decision",'<div class="grid2"><label class="field"><span>Stage</span><select data-key="stage">'+stages.map(s=>'<option '+(s===draft.stage?'selected':'')+'>'+s+'</option>').join("")+'</select></label>'+field("Next action","nextStep",draft.nextStep)+field("Deadline","deadline",draft.deadline,"date")+'</div><label class="field"><span>Research & negotiation notes</span><textarea rows="4" data-key="notes">'+esc(draft.notes)+'</textarea></label><button class="primary" data-act="save">Save deal</button>');
   }else if(p&&draft&&page==="People"){
+   h+=contactDesk(p,draft,c);
    h+=card("Seller information",'<div class="grid2">'+field("Owner / seller","seller.name",draft.seller.name)+field("Authorized contact","seller.contact",draft.seller.contact)+'</div>'+field("Ownership & contact history","seller.notes",draft.seller.notes)+'<label class="check"><input type="checkbox" data-key="seller.verified" '+(draft.seller.verified?"checked":"")+'> Ownership verified</label><p class="muted">Skip tracing requires a provider.</p>');
-   h+=card("Potential cash buyers",draft.buyers.map((x,i)=>'<div class="deal-row"><div><strong>'+esc(x.name)+'</strong><small>'+esc(x.contact)+' · '+money(x.maxPrice)+' · '+(x.verified?"Qualified":"Unverified")+'</small><small>'+esc(x.notes)+'</small></div><span class="badge">'+(x.verified&&draft.asking!==null&&c.buyerCeiling!==null&&x.maxPrice!==null&&Math.min(x.maxPrice,c.buyerCeiling)>=draft.asking+draft.fee?"Possible match":"Needs review")+'</span><button class="secondary" data-buyer-remove="'+i+'">Remove</button></div>').join("")+'<form id="buyer"><div class="grid2">'+field("Name","buyer-name","","text",'name="name" required')+field("Business contact","buyer-contact","","text",'name="contact"')+field("Maximum purchase price","buyer-price","","number",'name="maxPrice"')+field("Criteria / verification","buyer-notes","","text",'name="notes"')+'</div><label class="check"><input name="verified" type="checkbox"> Buyer qualified</label><button class="secondary">＋ Add buyer</button></form><p class="muted">Automated investor discovery is planned.</p>');
+   h+=card("Potential cash buyers",draft.buyers.map((x,i)=>'<div class="deal-row"><div><strong>'+esc(x.name)+'</strong><small>'+esc(x.contact)+' · '+money(x.maxPrice)+' · '+(x.verified?"Qualified":"Unverified")+'</small><small>'+esc(x.notes)+'</small>'+buyerStatusField(x,i)+'</div><span class="badge">'+(x.verified&&draft.asking!==null&&c.buyerCeiling!==null&&x.maxPrice!==null&&Math.min(x.maxPrice,c.buyerCeiling)>=draft.asking+draft.fee?"Possible match":"Needs review")+'</span><button class="secondary" data-buyer-remove="'+i+'">Remove</button></div>').join("")+'<form id="buyer"><div class="grid2">'+field("Name","buyer-name","","text",'name="name" required')+field("Business contact","buyer-contact","","text",'name="contact"')+field("Maximum purchase price","buyer-price","","number",'name="maxPrice"')+field("Criteria / verification","buyer-notes","","text",'name="notes"')+'</div><label class="check"><input name="verified" type="checkbox"> Buyer qualified</label><button class="secondary">＋ Add buyer</button></form><p class="muted">Add a buyer here or reuse a buyer from another deal above.</p><button class="primary" data-act="save">Save contact changes</button>');
   }else if(p&&draft&&page==="Documents"){
    h+=card("Preliminary offer worksheet",'<p class="muted">Planning worksheet for professional review. State-specific purchase and assignment agreements require reviewed templates.</p><pre class="document">'+esc(documentText())+'</pre><button class="primary" data-act="download" '+(!ready()?"disabled":"")+'>Download worksheet</button>');
   }
@@ -159,6 +176,34 @@ function listingReview(p,d){
  const checks=isManufactured(d)||/manufactured|mobile home/i.test(d.listingPropertyType||"")?'<p>Confirm whether land is included, lot rent and park approval if applicable, and title status.</p>':"";
  const sellerListing=d.sellerListing?'<div class="deal-row"><div>'+motivationDetails(d.sellerListing)+'<small>'+listingLink(p.address,d.sellerListing.sourceUrl)+'</small></div></div>':"";
  return card("Listing and deal fit",'<p>'+listingLink(p.address,d.sourceUrl,d.listingMlsNumber)+(d.listingMlsNumber?' · MLS '+esc(d.listingMlsNumber):'')+'</p><p>'+esc(fit)+'</p>'+evidence+checks+sellerListing+'<label class="field"><span>Direct listing URL</span><input type="url" data-key="sourceUrl" value="'+esc(d.sourceUrl||"")+'" placeholder="Paste a listing you verified"></label><button class="secondary" data-act="save">Save listing link</button>');
+}
+const buyerStatuses=["New","Contacted","Interested","Ready to buy","Passed"];
+function buyerStatusField(buyer,index){
+ return '<label class="field"><span>Buyer status</span><select data-buyer-status="'+index+'">'+buyerStatuses.map(status=>'<option '+((buyer.status||"New")===status?"selected":"")+'>'+status+'</option>').join("")+'</select></label>'+field("Buyer follow-up","buyer-followup-"+index,buyer.followUp||"","date",'data-buyer-follow-up="'+index+'"');
+}
+function contactDesk(property,d,c){
+ const location=property.address.split(",").slice(-2).join(",").trim();
+ const state=property.address.match(/,\s*([A-Z]{2})(?:\s+\d{5}(?:-\d{4})?)?\s*$/i)?.[1]?.toUpperCase();
+ const buyerKey=buyer=>String(buyer.contact||buyer.name).trim().toLowerCase();
+ const known=new Set(d.buyers.map(buyerKey));
+ const candidates=[];
+ for(const row of rows){
+  if(row.id===property.id||!state||row.address.match(/,\s*([A-Z]{2})(?:\s+\d{5}(?:-\d{4})?)?\s*$/i)?.[1]?.toUpperCase()!==state)continue;
+  for(const buyer of row.data.buyers||[]){
+   const key=buyerKey(buyer);
+   if(!buyer.verified||known.has(key))continue;
+   known.add(key);candidates.push({buyer,row});
+  }
+ }
+ const buyerTarget=d.asking===null?null:d.asking+d.fee;
+ candidates.sort((a,b)=>Number(b.buyer.maxPrice!==null&&b.buyer.maxPrice>=buyerTarget)-Number(a.buyer.maxPrice!==null&&a.buyer.maxPrice>=buyerTarget));
+ const list=candidates.slice(0,12).map(({buyer,row})=>'<div class="deal-row"><div><strong>'+esc(buyer.name)+'</strong><small>Budget '+money(buyer.maxPrice)+' · Saved on '+esc(row.address)+'</small></div><button class="secondary" data-buyer-from="'+esc(row.id)+'" data-buyer-index="'+row.data.buyers.indexOf(buyer)+'">Link buyer</button></div>').join("");
+ const buyerSearch=sourceSearch(location+' cash real estate investor association home buyers');
+ const sellerSearch=sourceSearch('"'+property.address+'" listing agent county assessor parcel');
+ return card("Seller and buyer research",'<p><a href="'+sellerSearch+'" target="_blank" rel="noopener noreferrer">Find listing agent or parcel records</a> · <a href="'+buyerSearch+'" target="_blank" rel="noopener noreferrer">Find local buyer and investor sources</a></p>'+
+ (d.sellerListing?motivationDetails(d.sellerListing):"")+'<h3>Qualified buyers from your deals in this state</h3>'+
+ (list||'<p class="muted">No additional qualified buyers saved for this state.</p>')+
+ '<p class="muted">'+(buyerTarget===null||c.buyerCeiling===null?"Verify buyer budget, location and criteria before outreach.":"At your asking price and fee, the buyer price is "+money(buyerTarget)+". Confirm their criteria for this deal.")+'</p>');
 }
 function briefingCard(d){
  const briefing=d.aiBriefing;
@@ -237,6 +282,7 @@ document.addEventListener("click",e=>{
  if(b.dataset.nav){nav(b.dataset.nav);return}if(b.dataset.select){select(b.dataset.select);return}
  if(b.dataset.marketRetry){void loadMarketOptions(marketState);return}
  if(b.dataset.webLead!==undefined){const lead=webLeads[Number(b.dataset.webLead)];if(lead)run(()=>add(lead.address,lead.sourceUrl,lead));return}
+ if(b.dataset.buyerFrom){run(async()=>{const source=rows.find(row=>row.id===b.dataset.buyerFrom);const buyer=source?.data.buyers?.[Number(b.dataset.buyerIndex)];if(!draft||!buyer||draft.buyers.length>=100)return;draft.buyers.push({...buyer});await save();});return}
  if(b.dataset.compRemove!==undefined){draft.comps.splice(Number(b.dataset.compRemove),1);render();return}if(b.dataset.buyerRemove!==undefined){draft.buyers.splice(Number(b.dataset.buyerRemove),1);render();return}
  if(b.dataset.act==="ai")run(async()=>{const p=current();if(!p)return;const id=p.id;if(JSON.stringify(draft)!==JSON.stringify(p.data))await save();if(selected!==id)return;banner("Generating AI briefing…");const a=await api("/api/analysis","POST",{id});if(selected!==id)return; if(current().revision!==a.revision)throw Error("Property changed; generate again.");draft.aiBriefing=a;await save();banner("AI briefing saved.");});if(b.dataset.act==="save")run(()=>save());if(b.dataset.act==="research")run(()=>collect());if(b.dataset.act==="download"&&ready()){const a=document.createElement("a");const url=URL.createObjectURL(new Blob([documentText()],{type:"text/plain"}));a.href=url;a.download="offer-worksheet.txt";a.click();URL.revokeObjectURL(url)}
 });
@@ -249,6 +295,17 @@ document.addEventListener("input",e=>{
 });
 document.addEventListener("change",e=>{
  if(e.target.id==="picker")select(e.target.value,page);
+ if(draft&&e.target.dataset.buyerStatus!==undefined){
+  const buyer=draft.buyers[Number(e.target.dataset.buyerStatus)];
+  if(buyer&&buyerStatuses.includes(e.target.value))buyer.status=e.target.value;
+  return;
+ }
+ if(draft&&e.target.dataset.buyerFollowUp!==undefined){
+  const buyer=draft.buyers[Number(e.target.dataset.buyerFollowUp)];
+  if(buyer)buyer.followUp=e.target.value;
+  return;
+ }
+ if(e.target.form?.id==="discover")searchFilters=filterValues(e.target.form);
  if(e.target.id==="market-state"){
   marketState=e.target.value;marketArea="";
   void loadMarketOptions(marketState);
@@ -259,19 +316,20 @@ document.addEventListener("submit",e=>{
  e.preventDefault();const f=new FormData(e.target),id=e.target.id;
  if(id==="intake")run(()=>add(f.get("address"),f.get("url")));
  if(id==="discover")run(async()=>{
+  searchFilters=filterValues(e.target);
   searchCity=String(f.get("area")||"").split(":").slice(1).join(":");searchState=String(f.get("state")||"");
   searched=true;webLeads=[];webSearchStatus="";
   if(e.submitter?.value==="public"){render();return;}
   webSearchStatus="Searching for advertised fixers…";render();
   try{
-   const result=await api("/api/fixer-search","POST",{market:searchCity,state:searchState});
+   const result=await api("/api/fixer-search","POST",{market:searchCity,state:searchState,zip:searchFilters.zip,filters:searchFilters});
    webLeads=result.leads;
    webSearchStatus=webLeads.length?"":"No matching leads with usable source links and condition evidence in this search.";
   }catch(error){webSearchStatus=error.message;}
   render();
  });
  if(id==="comp"){draft.comps.push({address:f.get("address"),price:Number(f.get("price")),sqft:Number(f.get("sqft")),soldDate:f.get("soldDate"),source:f.get("source"),renovated:f.has("renovated")});render()}
- if(id==="buyer"){draft.buyers.push({name:f.get("name"),contact:f.get("contact"),maxPrice:num(f.get("maxPrice")),notes:f.get("notes"),verified:f.has("verified")});render()}
+ if(id==="buyer")run(async()=>{if(draft.buyers.length>=100)throw Error("This deal has reached its buyer limit.");draft.buyers.push({name:f.get("name"),contact:f.get("contact"),maxPrice:num(f.get("maxPrice")),notes:f.get("notes"),verified:f.has("verified")} );await save();});
 });
 $("menu").addEventListener("click",()=>document.querySelector(".sidebar").classList.toggle("open"));
 render();run(async()=>{const [p,s]=await Promise.all([api("/api/properties"),api("/api/research")]);rows=p;provider=s;if(p.length){selected=p[0].id;draft=structuredClone(p[0].data)}render();});
