@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
-import {buyerFit,dealBlockers,empty} from "../lib/deals.js";
+import {buyerFit,dealBlockers,empty,parseBuyerCsv} from "../lib/deals.js";
 import {extractLeads,normalizeFilters} from "../api/fixer-search.js";
 import workspace from "../api/workspace.js";
 
@@ -86,4 +86,14 @@ test("Discover review, buyer directory, and deal analyzer render with seed data"
  assert.match(results.buyers,/Example Buyer/);
  assert.match(results.analyzer,/What could stop this deal/);
  assert.match(results.analyzer,/Outreach drafts/);
+});
+
+test("CSV import preserves leading-zero ZIPs and treats new buyers as unqualified",()=>{
+ const [buyer]=parseBuyerCsv('\uFEFFname,contact,state,zips,max_price,notes\r\n"Example, LLC",hello@example.invalid,MA,"02108,02109","$150,000","Said ""call later"""\r\n');
+ assert.deepEqual(buyer.zips,["02108","02109"]);
+ assert.equal(buyer.maxPrice,150000);
+ assert.equal(buyer.qualified,false);
+ assert.equal(buyer.notes,'Said "call later"');
+ assert.throws(()=>parseBuyerCsv('name,zips\nBuyer,123'));
+ assert.throws(()=>parseBuyerCsv('name\n"Unclosed'));
 });
