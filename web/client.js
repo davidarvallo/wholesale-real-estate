@@ -34,8 +34,9 @@ function render(){
   h=heading(page,p?esc(p.address):"Choose a property to begin.")+(p&&draft?picker():promptEmpty());
   if(p&&draft&&c&&page==="Deal analyzer"){
    h+='<div class="stats" id="stats">'+calcStats(c)+'</div>';
+   h+='<div id="deal-snapshot">'+dealSnapshot(draft)+'</div>';
+   h+=card("AI deal briefing",'<p class="muted">Saved automatically for this property. Generate again only when evidence changes. No messages or offers are sent.</p><button class="primary" data-act="ai" '+(!draft.provider?"disabled":"")+'>'+(draft.aiBriefing?"Refresh AI briefing":"Generate AI briefing")+'</button>'+(draft.aiBriefing?'<p class="muted">Generated '+esc(draft.aiBriefing.generatedAt)+'</p><pre class="document">'+esc(draft.aiBriefing.summary)+'</pre>':""));
    h+=screeningCard(draft);
-   h+=card("AI deal briefing",'<p class="muted">Analyzes saved property evidence and highlights risks. Uses one shared monthly request. No messages or offers are sent.</p><button class="primary" data-act="ai" '+(!draft.provider?"disabled":"")+'>Generate AI briefing</button>'+(draft.aiBriefing?'<p class="muted">Generated '+esc(draft.aiBriefing.generatedAt)+'</p><pre class="document">'+esc(draft.aiBriefing.summary)+'</pre>':""));
    h+=card("Property intelligence",'<button class="secondary" data-act="research" '+(!provider.rentcast?"disabled":"")+'>Retrieve live research</button><p class="muted">'+(draft.provider?'Data retrieved '+esc(draft.provider.fetchedAt):"No provider evidence stored. Connect RentCast or enter verified evidence manually.")+'</p>'+(draft.provider?'<details><summary>Raw provider data and comparable listings</summary><pre>'+esc(JSON.stringify(draft.provider,null,2))+'</pre></details><p class="muted">Provider market estimate must be reviewed before entering ARV.</p>':""));
    h+='<div class="dashboard-grid equal">'+card("Valuation & renovation",'<div class="grid2">'+field("Asking price","asking",draft.asking,"number")+field("Subject square feet","sqft",draft.sqft,"number")+field("ARV (blank to use comps)","arv",draft.arv,"number")+field("Estimated repairs","repairs",draft.repairs,"number")+'</div>'+field("ARV evidence","arvSource",draft.arvSource)+field("Repair evidence","repairSource",draft.repairSource))+card("Offer economics",'<div class="grid2">'+[["Buyer closing costs","closingCosts"],["Holding costs","holdingCosts"],["Resale costs","resaleCosts"],["Investor profit target","investorProfit"],["Assignment fee","fee"],["Opening discount (%)","openingDiscount"]].map(([l,k])=>field(l,k,draft[k],"number")).join("")+'</div><div class="result"><span>Spread at asking price</span><strong id="spread">'+money(c.spread)+'</strong></div>')+'</div>';
    h+=card("Comparable sales",'<p class="muted">Three sourced, renovated sold comps are required for a comp estimate. Verify condition and similarity.</p>'+draft.comps.map((x,i)=>'<div class="deal-row"><div><strong>'+esc(x.address)+'</strong><small>'+money(x.price)+' · '+x.sqft+' sqft · '+esc(x.soldDate)+' · '+esc(x.source)+'</small></div><button class="secondary" data-comp-remove="'+i+'">Remove</button></div>').join("")+'<form id="comp"><div class="grid3">'+field("Address","comp-address","","text",'name="address" required')+field("Sold price","comp-price","","number",'name="price" required min="1"')+field("Square feet","comp-sqft","","number",'name="sqft" required min="1"')+field("Sold date","comp-date","","date",'name="soldDate" required')+field("Source","comp-source","","text",'name="source" required')+'<label class="check"><input type="checkbox" name="renovated"> Renovated condition verified</label></div><button class="secondary">＋ Add comp</button></form>');
@@ -52,6 +53,19 @@ function render(){
 }
 
 // Screening scenarios, deliberately not verified ARV or repair quotes.
+function dealSnapshot(d){
+ const r=Array.isArray(d.provider?.record)?d.provider.record[0]:d.provider?.record,v=d.provider?.valuation,s=screening(d);
+ const valid=n=>typeof n==="number"&&Number.isFinite(n)&&n>0;
+ const asking=valid(d.asking)?d.asking:null, market=valid(v?.price)?v.price:null, gap=asking!==null&&market!==null?asking-market:null;
+ const moderate=s.scenarios.find(x=>x.label==="Moderate");
+ const fee=typeof d.fee==="number"&&Number.isFinite(d.fee)&&d.fee>=0?d.fee:null;
+ const max=moderate&&fee!==null?Math.max(0,moderate.ceiling-fee):null;
+ const discount=typeof d.openingDiscount==="number"&&d.openingDiscount>=0&&d.openingDiscount<=100?d.openingDiscount:null;
+ const opening=max!==null&&discount!==null?Math.floor(max*(1-discount/100)):null;
+ const verdict=asking===null||max===null?"More evidence needed":asking>max?"Above illustrative seller ceiling":"Potential fit — verify before offering";
+ const facts=[["Property type",r?.propertyType||"Unknown"],["Year built",r?.yearBuilt??"Unknown"],["Bedrooms / bathrooms",(r?.bedrooms??"—")+" / "+(r?.bathrooms??"—")],["Square feet",d.sqft??r?.squareFootage??"—"],["Asking price",money(asking)],["Provider market estimate",money(market)],["Provider value range",money(v?.priceRangeLow)+" to "+money(v?.priceRangeHigh)],["Asking vs market",gap===null?"—":money(gap)+" ("+((gap/market)*100).toFixed(1)+"%)"]];
+ return card("Property decision summary",'<p><strong>'+esc(verdict)+'</strong></p><div class="grid2">'+facts.map(([k,val])=>'<div><span class="muted">'+esc(k)+'</span><p><strong>'+esc(val)+'</strong></p></div>').join("")+'</div>'+(moderate?'<h3>Illustrative moderate scenario — not a firm offer</h3><div class="grid2">'+[["Exit assumption (not ARV)",moderate.exit],["Repair allowance",moderate.repairs],["Combined cost allowance",moderate.costs],["Investor profit allowance",moderate.profit],["Buyer ceiling",moderate.ceiling],["Target assignment fee",fee],["Maximum seller price",max],["Illustrative opening price",opening]].map(([k,n])=>'<div><span class="muted">'+esc(k)+'</span><p><strong>'+money(n)+'</strong></p></div>').join("")+'</div>':"")+'<p class="muted">Calculated from saved property evidence and assumptions. Verified ARV, repair costs and actual offer figures remain separate; nothing is submitted or overwritten.</p>');
+}
 function screening(d){
  const v=d.provider?.valuation, r=Array.isArray(d.provider?.record)?d.provider.record[0]:d.provider?.record;
  const positive=n=>typeof n==="number"&&Number.isFinite(n)&&n>0;
@@ -99,7 +113,7 @@ document.addEventListener("input",e=>{
  let value=el.type==="checkbox"?el.checked:el.type==="number"?num(el.value):el.value;
  if(el.type==="number"&&!["asking","arv","repairs"].includes(k))value=value??0;
  if(k.startsWith("seller."))draft.seller[k.split(".")[1]]=value;else draft[k]=value;
- if($("stats")){$("stats").innerHTML=calcStats(evaluate(draft));$("spread").textContent=money(evaluate(draft).spread)}
+ if($("deal-snapshot")){$("deal-snapshot").innerHTML=dealSnapshot(draft);} if($("stats")){$("stats").innerHTML=calcStats(evaluate(draft));$("spread").textContent=money(evaluate(draft).spread)}
 });
 document.addEventListener("change",e=>{if(e.target.id==="picker")select(e.target.value,page)});
 document.addEventListener("submit",e=>{
