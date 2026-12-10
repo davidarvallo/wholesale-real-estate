@@ -116,7 +116,7 @@ function render(){
    ];
    if(webSearchStatus||webLeads.length){
     h+=card("Fixer leads",'<p class="muted">'+esc(webSearchStatus||"Review the source for current availability and property condition.")+'</p>'+webLeads.map((lead,i)=>
-     '<div class="deal-row"><div><strong>'+esc(lead.address)+'</strong><small>'+money(lead.asking)+(lead.bedrooms?' · '+esc(lead.bedrooms)+' beds':'')+' · Single-family</small><small>Reported condition: '+esc(lead.conditionEvidence)+'</small>'+(lead.complex?'<small>Major damage: get a specialist estimate.</small>':'')+'<small>'+listingLink(lead.address,lead.sourceUrl)+'</small></div><button class="secondary" data-web-lead="'+i+'">Save lead</button></div>'
+     '<div class="deal-row"><div><strong>'+esc(lead.address)+'</strong><small>'+money(lead.asking)+(lead.bedrooms?' · '+esc(lead.bedrooms)+' beds':'')+' · Single-family</small><small>Reported condition: '+esc(lead.conditionEvidence)+'</small>'+motivationDetails(lead)+(lead.complex?'<small>Major damage: get a specialist estimate.</small>':'')+'<small>'+listingLink(lead.address,lead.sourceUrl)+'</small></div><button class="secondary" data-web-lead="'+i+'">Save lead</button></div>'
     ).join(""));
    }
    h+=card("Search sources",searches.map(([label,query])=>'<p><a target="_blank" rel="noopener noreferrer" href="'+sourceSearch(query)+'">'+esc(label)+'</a></p>').join("")+'<p class="muted">Review results on the original site. Save a promising address with its listing or record URL.</p><button class="secondary" data-nav="Properties">Save a shortlisted property</button>');
@@ -145,6 +145,21 @@ function render(){
 }
 
 // Screening scenarios, deliberately not verified ARV or repair quotes.
+const motivationLabels={price_reduction:"Price reduction",days_on_market:"Time on market",relisted:"Relisted",estate_sale:"Estate sale",seller_urgency:"Advertised urgency"};
+function motivationDetails(lead){
+ const reason=lead?.sellerReason;
+ const signals=Array.isArray(lead?.motivationSignals)?lead.motivationSignals:[];
+ return '<small><strong>Seller reason:</strong> '+(reason?'Listing says “'+esc(reason)+'”':"Not disclosed in the source")+'</small>'+
+  (signals.length?'<small><strong>Motivation signals:</strong> '+signals.map(signal=>esc((motivationLabels[signal.kind]||"Listing signal")+": "+signal.evidence)).join(" · ")+'</small>':"");
+}
+function listingReview(p,d){
+ const deal=evaluate(d);
+ const fit=deal.spread===null?"Needs review. Check listing terms, condition, comparable closed sales and costs.":deal.spread>0?"Potential assignment room at asking: "+money(deal.spread)+". Compare with your fee target.":"Current inputs show no assignment room at asking.";
+ const evidence=Array.isArray(d.discoverySignals)&&d.discoverySignals.length?'<p><strong>Why it surfaced</strong> '+esc(d.discoverySignals.join(" · "))+'</p>':"";
+ const checks=isManufactured(d)||/manufactured|mobile home/i.test(d.listingPropertyType||"")?'<p>Confirm whether land is included, lot rent and park approval if applicable, and title status.</p>':"";
+ const sellerListing=d.sellerListing?'<div class="deal-row"><div>'+motivationDetails(d.sellerListing)+'<small>'+listingLink(p.address,d.sellerListing.sourceUrl)+'</small></div></div>':"";
+ return card("Listing and deal fit",'<p>'+listingLink(p.address,d.sourceUrl,d.listingMlsNumber)+(d.listingMlsNumber?' · MLS '+esc(d.listingMlsNumber):'')+'</p><p>'+esc(fit)+'</p>'+evidence+checks+sellerListing+'<label class="field"><span>Direct listing URL</span><input type="url" data-key="sourceUrl" value="'+esc(d.sourceUrl||"")+'" placeholder="Paste a listing you verified"></label><button class="secondary" data-act="save">Save listing link</button>');
+}
 function briefingCard(d){
  const briefing=d.aiBriefing;
  const groups=[["evidence","Property evidence"],["valuation","Value and offer analysis"],["risks","Risks and missing evidence"],["checklist","Due diligence"],["negotiation","Negotiation preparation"]];
@@ -207,6 +222,7 @@ async function add(address,sourceUrl="",lead=null){
  rows=[p,...rows.filter(x=>x.id!==p.id)];
  select(p.id);
  if(lead){
+  draft.sellerListing={sellerReason:lead.sellerReason??null,motivationSignals:lead.motivationSignals||[],sourceUrl:safeListingUrl(sourceUrl)};
   const note="Listing-reported condition: "+lead.conditionEvidence;
   const notes=[draft.notes,note].filter(Boolean).join("\n");
   draft.sourceUrl=safeListingUrl(draft.sourceUrl)||safeListingUrl(sourceUrl);
