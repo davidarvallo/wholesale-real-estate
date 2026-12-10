@@ -1,6 +1,6 @@
 const pages=["Overview","Properties","Discover","Deal analyzer","People","Pipeline","Documents","Learning","Settings"];
 const symbols=["▦","⌂","⌕","▤","♙","▥","▧","◎","⚙"];
-let rows=[],selected=null,draft=null,page="Overview",provider={rentcast:false,monthlyLimit:50},searchCity="",searchState="",searched=false,busy=false;
+let rows=[],selected=null,draft=null,page="Overview",provider={rentcast:false,monthlyLimit:50},searchCity="",searchState="",searched=false,webLeads=[],webSearchStatus="",busy=false;
 const $=id=>document.getElementById(id),esc=x=>String(x??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 const money=n=>n==null?"—":new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(n);
 const num=v=>v.trim()===""?null:Number(v);
@@ -73,7 +73,7 @@ function render(){
  } else if(page==="Properties"){
   h=heading("Properties","All submitted opportunities and research records.")+card("Add property",intake())+card("Saved properties",rows.length?rows.map(rowHTML).join(""):'<p class="muted">No saved properties yet.</p>');
  }else if(page==="Discover"){
-  h=heading("Fixer property discovery","Search nationwide without using property research requests.")+card("Choose a market",'<form id="discover"><div class="grid2">'+field("City or county (optional)","city",searchCity,"text",'name="city" maxlength="100"')+field("State code (optional)","state",searchState,"text",'name="state" maxlength="2" pattern="[A-Za-z]{2}"')+'</div><button class="primary">Build public searches</button></form><p class="muted">Leave both blank to search nationwide. Use listing photos, repair remarks, and parcel records to shortlist homes.</p>');
+  h=heading("Fixer property discovery","Search nationwide without using property research requests.")+card("Choose a market",'<form id="discover"><div class="grid2">'+field("City or county (optional)","city",searchCity,"text",'name="city" maxlength="100"')+field("State code (optional)","state",searchState,"text",'name="state" maxlength="2" pattern="[A-Za-z]{2}"')+'</div><button class="primary" name="mode" value="in-site">Find fixer leads</button> <button class="secondary" name="mode" value="public">Build free search links</button></form><p class="muted">Leave both blank to sample nationwide leads. In-site search uses the connected OpenAI account and is limited to 30 searches per UTC month. Free links remain available.</p>');
   if(searched){
    const market=[searchCity,searchState].filter(Boolean).join(", ")||"United States";
    const searches=[
@@ -81,6 +81,11 @@ function render(){
     ["County public sale and code records",market+' county (probate real estate sale OR tax deed auction OR vacant building code enforcement) official'],
     ["Local investor inventories",market+' real estate investor ("off market" OR "fix and flip") properties for sale']
    ];
+   if(webSearchStatus||webLeads.length){
+    h+=card("Fixer leads",'<p class="muted">'+esc(webSearchStatus||"Review the source for current availability and property condition.")+'</p>'+webLeads.map((lead,i)=>
+     '<div class="deal-row"><div><strong>'+esc(lead.address)+'</strong><small>'+money(lead.asking)+'</small><small>Reported condition: '+esc(lead.conditionEvidence)+'</small><small>'+listingLink(lead.address,lead.sourceUrl)+'</small></div><button class="secondary" data-web-lead="'+i+'">Save lead</button></div>'
+    ).join(""));
+   }
    h+=card("Search sources",searches.map(([label,query])=>'<p><a target="_blank" rel="noopener noreferrer" href="'+sourceSearch(query)+'">'+esc(label)+'</a></p>').join("")+'<p class="muted">Review results on the original site. Save a promising address with its listing or record URL.</p><button class="secondary" data-nav="Properties">Save a shortlisted property</button>');
   }
   h+=card("Off-market research sources",'<p class="muted">Official research portals — manual access, not live feeds. Verify parcel, ownership, current sale status and authority before making an offer. Tax auctions are a separate acquisition strategy, not automatically assignable deals.</p><div class="deal-row"><div><strong>San Bernardino County</strong><small>Estate administration, tax sales and assessor records</small></div><div><a target="_blank" rel="noopener noreferrer" href="https://wp.sbcounty.gov/sheriff/divisions/public-administrator/">Estate administration</a> · <a target="_blank" rel="noopener noreferrer" href="https://www.sbcountyatc.gov/tax-collector">Tax collector</a> · <a target="_blank" rel="noopener noreferrer" href="https://arc.sbcounty.gov/public-records-request/">Assessor records</a></div></div><div class="deal-row"><div><strong>Riverside County</strong><small>Tax sale inventory and auction information</small></div><a target="_blank" rel="noopener noreferrer" href="https://countytreasurer.org/tax-collector/tax-sale-information">Tax sales</a></div><div class="deal-row"><div><strong>California</strong><small>Statewide public auction directory</small></div><a target="_blank" rel="noopener noreferrer" href="https://sco.ca.gov/ardtax_public_auction.html">Auction resources</a></div><p class="muted">Nationwide expansion: county probate notices, tax sales, code enforcement and authorized off-market feeds are not yet automated. Add an independently verified address and source URL in Properties.</p>');
@@ -164,16 +169,24 @@ async function collect(){
  if(draft.stage==="New")draft.stage="Researching";
  await save();banner(r.warning?"Research saved. "+r.warning:"Property research saved.");
 }
-async function add(address,sourceUrl=""){
- const p=await api("/api/properties","POST",{address,sourceUrl:safeListingUrl(sourceUrl)});
+async function add(address,sourceUrl="",lead=null){
+ const p=await api("/api/properties","POST",{address,sourceUrl:safeListingUrl(sourceUrl),asking:lead?.asking??null});
  rows=[p,...rows.filter(x=>x.id!==p.id)];
  select(p.id);
+ if(lead){
+  const note="Listing-reported condition: "+lead.conditionEvidence;
+  const notes=[draft.notes,note].filter(Boolean).join("\n");
+  draft.sourceUrl=safeListingUrl(draft.sourceUrl)||safeListingUrl(sourceUrl);
+  if(!String(draft.notes||"").includes(note)&&notes.length<=10000)draft.notes=notes;
+  await save();
+ }
  banner("Property saved.");
 }
 async function run(fn){if(busy)return;busy=true;try{await fn()}catch(e){banner(e.message,true)}finally{busy=false}}
 document.addEventListener("click",e=>{
  const b=e.target.closest("button");if(!b)return;
  if(b.dataset.nav){nav(b.dataset.nav);return}if(b.dataset.select){select(b.dataset.select);return}
+ if(b.dataset.webLead!==undefined){const lead=webLeads[Number(b.dataset.webLead)];if(lead)run(()=>add(lead.address,lead.sourceUrl,lead));return}
  if(b.dataset.compRemove!==undefined){draft.comps.splice(Number(b.dataset.compRemove),1);render();return}if(b.dataset.buyerRemove!==undefined){draft.buyers.splice(Number(b.dataset.buyerRemove),1);render();return}
  if(b.dataset.act==="ai")run(async()=>{const p=current();if(!p)return;const id=p.id;if(JSON.stringify(draft)!==JSON.stringify(p.data))await save();if(selected!==id)return;banner("Generating AI briefing…");const a=await api("/api/analysis","POST",{id});if(selected!==id)return; if(current().revision!==a.revision)throw Error("Property changed; generate again.");draft.aiBriefing=a;await save();banner("AI briefing saved.");});if(b.dataset.act==="save")run(()=>save());if(b.dataset.act==="research")run(()=>collect());if(b.dataset.act==="download"&&ready()){const a=document.createElement("a");const url=URL.createObjectURL(new Blob([documentText()],{type:"text/plain"}));a.href=url;a.download="offer-worksheet.txt";a.click();URL.revokeObjectURL(url)}
 });
@@ -188,7 +201,18 @@ document.addEventListener("change",e=>{if(e.target.id==="picker")select(e.target
 document.addEventListener("submit",e=>{
  e.preventDefault();const f=new FormData(e.target),id=e.target.id;
  if(id==="intake")run(()=>add(f.get("address"),f.get("url")));
- if(id==="discover"){searchCity=String(f.get("city")||"").trim();searchState=String(f.get("state")||"").trim().toUpperCase();searched=true;render();}
+ if(id==="discover")run(async()=>{
+  searchCity=String(f.get("city")||"").trim();searchState=String(f.get("state")||"").trim().toUpperCase();
+  searched=true;webLeads=[];webSearchStatus="";
+  if(e.submitter?.value==="public"){render();return;}
+  webSearchStatus="Searching for advertised fixers…";render();
+  try{
+   const result=await api("/api/fixer-search","POST",{market:searchCity,state:searchState});
+   webLeads=result.leads;
+   webSearchStatus=webLeads.length?"":"No matching leads with usable source links and condition evidence in this search.";
+  }catch(error){webSearchStatus=error.message;}
+  render();
+ });
  if(id==="comp"){draft.comps.push({address:f.get("address"),price:Number(f.get("price")),sqft:Number(f.get("sqft")),soldDate:f.get("soldDate"),source:f.get("source"),renovated:f.has("renovated")});render()}
  if(id==="buyer"){draft.buyers.push({name:f.get("name"),contact:f.get("contact"),maxPrice:num(f.get("maxPrice")),notes:f.get("notes"),verified:f.has("verified")});render()}
 });
