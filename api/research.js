@@ -1,5 +1,23 @@
 import {json,protect,sb} from "../lib/backend.js";
 const cap=()=>Math.min(1000,Math.max(1,Math.floor(Number(process.env.RENTCAST_MONTHLY_REQUEST_LIMIT)||50)));
+// Listing text is evidence of what was advertised. Physical condition still needs inspection.
+const repairPattern = /\b(?:fixer[\s-]+upper|handyman special|full (?:gut |interior )?(?:rehab|renovation)(?: (?:needed|required))?|needs? (?:a |an )?(?:(?:full|complete|extensive|substantial|significant|major|structural) (?:repairs?|renovation|rehab|work)|(?:new roof|foundation repair))|(?:major|structural|foundation) repairs? (?:required|needed)|deferred maintenance|fire[\s-]+damage(?:d)?|water[\s-]+damage(?:d)?|boarded[\s-]+up|uninhabitable|condemned)\b/i;
+const readyPattern = /\b(?:move[\s-]+in[\s-]+ready|turn[\s-]*key|fully (?:renovated|remodeled)|completely (?:renovated|remodeled)|no repairs needed)\b/i;
+
+function conditionEvidence(description){
+ for(const sentence of description.split(/[.!?;\n]+/)){
+  const match=repairPattern.exec(sentence);
+  if(!match)continue;
+  const before=sentence.slice(0,match.index);
+  const after=sentence.slice(match.index+match[0].length);
+  if(/\b(?:no|not|without)\s+(?:(?:a|an|any|previous|existing)\s+)?$/i.test(before))continue;
+  if(/\b(?:previously|formerly|after|following|potential|plans?|possibility|could|would|nearby|neighboring)\b/i.test(before))continue;
+  if(/^\s*(?:has been |was |is )?(?:completed|done|repaired|remediated|resolved|not needed|not required)/i.test(after))continue;
+  if(/^(?:full (?:gut |interior )?(?:rehab|renovation))$/i.test(match[0]))continue;
+  return match[0];
+ }
+ return "";
+}
 export function screenListing(l, minimumDays=60){
  if(!["single family","townhouse","manufactured"].includes(String(l.propertyType||"").toLowerCase())||!l.formattedAddress)return null;
  const days=typeof l.daysOnMarket==="number"&&Number.isFinite(l.daysOnMarket)&&l.daysOnMarket>=0?l.daysOnMarket:null;
@@ -13,8 +31,9 @@ export function screenListing(l, minimumDays=60){
  const reduction=original&&typeof l.price==="number"&&l.price>0&&original>l.price?original-l.price:0;
  if(reduction)signals.push("Recorded price reduction: $"+reduction.toLocaleString("en-US"));
  const description=[l.description,l.publicRemarks,l.remarks].filter(v=>typeof v==="string").join(" ");
- const distress=description.replace(/\b(?:no|not)\s+(?:a\s+)?(?:fixer[ -]upper|major repairs|full rehab|needs?\s+(?:repairs|work|tlc))/gi,"").match(/\b(?:needs? (?:extensive |major |cosmetic )?(?:repairs|renovation|work|tlc)|fixer[ -]upper|requires (?:repairs|renovation)|major repairs|handyman special|full rehab)\b/i);
- if(distress)signals.push("Listing states: "+distress[0]);
+ const conditionSignal=conditionEvidence(description);
+ if(!conditionSignal||readyPattern.test(description))return null;
+ signals.unshift("Condition evidence: "+conditionSignal);
  const type=String(l.listingType||"").toLowerCase();
  const special=["foreclosure","short sale"].includes(type);
  if(special)signals.push("Provider listing type: "+l.listingType);
@@ -24,8 +43,7 @@ export function screenListing(l, minimumDays=60){
  if(other)signals.push("Listing mentions: "+other[0]);
  const relisted=Object.values(l.history||{}).some(h=>h?.event==="Sale Listing"&&h.removedDate&&l.listedDate&&Date.parse(h.removedDate)<Date.parse(l.listedDate));
  if(relisted)signals.push("Prior listing episode recorded");
- if(!signals.length)return null;
- return {...l,signals,screenScore:(reduction?2:0)+(distress?2:0)+(special?2:0)+(estate?2:0)+(other?1:0)+(relisted?1:0)+(days!==null&&days>=minimumDays?1:0)};
+ return {...l,signals,conditionSignal,screenScore:(reduction?2:0)+(special?2:0)+(estate?2:0)+(other?1:0)+(relisted?1:0)+(days!==null&&days>=minimumDays?1:0)};
 }
 const states = "AK AL AR AZ CA CO CT DE FL GA HI IA ID IL IN KS KY LA MA MD ME MI MN MO MS MT NC ND NE NH NJ NM NV NY OH OK OR PA RI SC SD TN TX UT VA VT WA WI WV WY".split(" ");
 
@@ -66,14 +84,16 @@ export default {fetch(req){return protect(req,async({c,access})=>{
   });
   if (claim === "already_started") {
    const [run] = await sb(c, path + "&select=result", access);
-   return json(run?.result || {status: "pending", state, day});
+   const saved=run?.result;
+   if(saved?.status==="ready")return json({...saved,listings:(saved.listings||[]).filter(lead=>typeof lead.conditionSignal==="string"&&lead.conditionSignal)});
+   return json(saved || {status: "pending", state, day});
   }
   if (claim !== "claimed") return json({status: claim, state, day});
   let result;
   try {
    const raw = await lookup("listings/sale", {state, status: "Active", limit: "500"}, true);
    result = {status: "ready", state, day, scanned: raw.length, listings: rankedListings(raw, 60).slice(0, 20).map(
-    ({formattedAddress, price, squareFootage, signals, propertyType, mlsName, mlsNumber, listingUrl, sourceUrl}) => ({formattedAddress, price, squareFootage, signals, propertyType, mlsName, mlsNumber, listingUrl, sourceUrl})
+    ({formattedAddress, price, squareFootage, signals, conditionSignal, propertyType, mlsName, mlsNumber, listingUrl, sourceUrl}) => ({formattedAddress, price, squareFootage, signals, conditionSignal, propertyType, mlsName, mlsNumber, listingUrl, sourceUrl})
    )};
   } catch {
    result = {status: "failed", state, day};
