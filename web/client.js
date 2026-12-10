@@ -1,6 +1,6 @@
 const pages=["Overview","Properties","Discover","Deal analyzer","People","Buyers","Pipeline","Documents","Learning","Settings"];
 const symbols=["▦","⌂","⌕","▤","♙","♧","▥","▧","◎","⚙"];
-let workspace=null,workspaceError="",showPassed=false,reviewLead=null,editingBuyer=null;
+let workspace=null,workspaceError="",showPassed=false,reviewLead=null,editingBuyer=null,buyerImport=[];
 let rows=[],selected=null,draft=null,page="Overview",provider={rentcast:false,monthlyLimit:50},searchCity="",searchState="",marketState="",marketArea="",marketStatus="",marketOptions=null,searched=false,webLeads=[],webSearchStatus="",searchFilters={propertyType:"single_family",landStatus:"included",excludeMajor:true,repairs:[],zip:""},busy=false;
 const $=id=>document.getElementById(id),esc=x=>String(x??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 const money=n=>n==null?"—":new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(n);
@@ -227,7 +227,10 @@ function buyerDirectory(){
  '<label class="check"><input type="checkbox" name="types" value="'+key+'" '+(b.types?.includes(key)?"checked":"")+'>'+value+'</label>').join("")+
  '<label class="check"><input type="checkbox" name="qualified" '+(b.qualified?"checked":"")+' > Buyer qualified</label></div><button class="primary">Save buyer</button></form>';
  const list=workspace.data.buyers.map(buyer=>'<div class="deal-row"><div><strong>'+esc(buyer.name)+'</strong><small>'+esc([labels[buyer.status],buyer.state,buyer.zips.join(", "),buyer.followUp?"Follow-up "+buyer.followUp:""].filter(Boolean).join(" · "))+'</small></div><button class="secondary" data-directory-edit="'+esc(buyer.id)+'">Edit buyer</button></div>').join("");
- return title+card("Saved buyers",list||'<p>No buyers saved yet.</p>')+card(b.id?"Edit buyer":"Add a buyer",form+(b.id?'<button class="secondary" data-directory-edit="">Add another buyer</button>':""));
+ const importPreview=buyerImport.length?'<p>'+buyerImport.length+' buyers ready to import as unqualified. Confirm their criteria before matching.</p><button class="primary" data-save-import="1">Import buyers</button> <button class="secondary" data-cancel-import="1">Cancel</button>':"";
+ const template="data:text/csv;charset=utf-8,"+encodeURIComponent("name,contact,state,zips,max_price,notes\n");
+ const importer=card("Import buyers from CSV",'<p><a download="buyer-import-template.csv" href="'+esc(template)+'">Download CSV template</a></p><form id="buyer-import"><label class="field"><span>Buyer CSV</span><input type="file" name="csv" accept=".csv,text/csv" required></label><button class="secondary">Preview import</button></form>'+importPreview);
+ return title+importer+card("Saved buyers",list||'<p>No buyers saved yet.</p>')+card(b.id?"Edit buyer":"Add a buyer",form+(b.id?'<button class="secondary" data-directory-edit="">Add another buyer</button>':""));
 }
 function directoryMatches(property,d){
  if(!workspace)return "";
@@ -376,6 +379,16 @@ document.addEventListener("click",e=>{
   if(lead&&workspace)run(()=>{const key=propertyKey(lead.address);const passed=new Set(workspace.data.passed);if(passed.has(key))passed.delete(key);else passed.add(key);return saveWorkspace({...workspace.data,passed:[...passed].slice(-500)});});
   return;
  }
+ if(b.dataset.cancelImport){buyerImport=[];render();return;}
+ if(b.dataset.saveImport)run(async()=>{
+  if(!workspace||!buyerImport.length)return;
+  const key=buyer=>buyer.contact.trim().toLowerCase()||buyer.name.trim().toLowerCase()+"|"+buyer.state;
+  const seen=new Set(workspace.data.buyers.map(key));
+  const additions=buyerImport.filter(buyer=>{const id=key(buyer);if(seen.has(id))return false;seen.add(id);return true;});
+  if(workspace.data.buyers.length+additions.length>200)throw Error("Import would exceed the 200-buyer limit.");
+  if(additions.length)await saveWorkspace({...workspace.data,buyers:[...workspace.data.buyers,...additions.map(buyer=>({...buyer,id:crypto.randomUUID()}))]});
+  buyerImport=[];render();banner(additions.length+" buyers imported. Existing contacts skipped.");
+ });
  if(b.dataset.directoryEdit!==undefined){editingBuyer=b.dataset.directoryEdit||null;render();return;}
  if(b.dataset.directoryLink){
   const buyer=workspace?.data.buyers.find(item=>item.id===b.dataset.directoryLink);
@@ -427,6 +440,11 @@ document.addEventListener("change",e=>{
 document.addEventListener("submit",e=>{
  e.preventDefault();const f=new FormData(e.target),id=e.target.id;
  if(id==="intake")run(()=>add(f.get("address"),f.get("url")));
+ if(id==="buyer-import")run(async()=>{
+  const file=f.get("csv");
+  if(!file||typeof file.text!=="function"||file.size>200000)throw Error("Choose a buyer CSV under 200 KB.");
+  buyerImport=parseBuyerCsv(await file.text());render();
+ });
  if(id==="directory-buyer")run(async()=>{
   if(!workspace)return;
   const value=key=>String(f.get(key)||"").trim();
