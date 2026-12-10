@@ -8,12 +8,41 @@ async function api(path,method="GET",body){const response=await fetch(path,{meth
 function banner(message,error=false){$("message").innerHTML=message?'<div class="alert '+(error?"error":"")+'">'+esc(message)+(message.includes("Sign in")?' <a href="/api/session" target="_top">Sign in</a>':"")+"</div>":"";}
 function current(){return rows.find(p=>p.id===selected)}
 function select(id,dest="Deal analyzer"){const p=rows.find(p=>p.id===id);if(!p)return;selected=id;draft=structuredClone(p.data);nav(dest)}
+function safeListingUrl(value) {
+ if(typeof value!=="string"||value.length>500)return "";
+ try {
+  const url=new URL(value.trim());
+  return ["http:","https:"].includes(url.protocol)&&!url.username&&!url.password?url.href:"";
+ } catch { return ""; }
+}
+function listingLink(address, direct, mlsNumber) {
+ const url=safeListingUrl(direct);
+ const query='"'+address+'" '+(mlsNumber?' MLS '+mlsNumber:" home for sale");
+ const href=url||"https://www.google.com/search?"+new URLSearchParams({q:query});
+ return '<a href="'+esc(href)+'" target="_blank" rel="noopener noreferrer">'+(url?"Open listing":"Find listing by address")+'</a>';
+}
+function leadSource(lead) {
+ return safeListingUrl(lead.listingUrl)||safeListingUrl(lead.sourceUrl);
+}
+function discoveryRow(lead,index,action){
+ const details=[lead.propertyType,lead.squareFootage?lead.squareFootage+" sqft":"",lead.mlsNumber?"MLS "+lead.mlsNumber:""].filter(Boolean);
+ return '<div class="deal-row"><div><strong>'+esc(lead.formattedAddress)+'</strong><small>'+money(lead.price)+(details.length?' · '+esc(details.join(' · ')):'')+'</small><small>Why it surfaced: '+esc(lead.signals.join(" · "))+'</small><small>'+listingLink(lead.formattedAddress,leadSource(lead),lead.mlsNumber)+'</small></div><button class="secondary" '+action+'="'+index+'">Save lead</button></div>';
+}
+function listingReview(p,d){
+ const deal=evaluate(d);
+ const links=listingLink(p.address,d.sourceUrl,d.listingMlsNumber);
+ const fit=deal.spread===null?"Needs review. Check listing terms, condition, matching closed sales and costs.":deal.spread>0?"Potential assignment room at asking: "+money(deal.spread)+". Compare against your flexible fee target.":"Current inputs show no assignment room at asking.";
+ const evidence=Array.isArray(d.discoverySignals)&&d.discoverySignals.length?'<p><strong>Why it surfaced</strong> '+esc(d.discoverySignals.join(" · "))+'</p>':"";
+ const manufactured=isManufactured(d)||/manufactured|mobile home/i.test(d.listingPropertyType||"");
+ const checks=manufactured?'<p>Manufactured home: confirm whether land is included, lot rent and park approval if applicable, and title status.</p>':"";
+ return card("Listing and deal fit",'<p>'+links+(d.listingMlsNumber?' · MLS '+esc(d.listingMlsNumber):'')+'</p><p>'+esc(fit)+'</p>'+evidence+checks+'<label class="field"><span>Direct listing URL</span><input type="url" data-key="sourceUrl" value="'+esc(d.sourceUrl||"")+'" placeholder="Paste a listing you verified"></label><button class="secondary" data-act="save">Save listing link</button>');
+}
 function dailyCard() {
  if (!provider.rentcast) return "";
  const status = dailyRun?.status;
  let body = '<p>Checking the daily scan…</p>';
  if (status === "ready") {
-  const results = dailyRun.listings.map((lead, i) => '<div class="deal-row"><div><strong>'+esc(lead.formattedAddress)+'</strong><small>'+money(lead.price)+' · '+esc(lead.signals.join(" · "))+'</small></div><button class="secondary" data-daily-lead="'+i+'">Save lead</button></div>').join("");
+  const results = dailyRun.listings.map((lead,i)=>discoveryRow(lead,i,"data-daily-lead")).join("");
   body = '<p>State: '+esc(dailyRun.state)+' · '+dailyRun.scanned+' listings screened. Ranked by listing signals. Analyze a saved lead to assess margin.</p>'+(results||'<p>No qualifying leads in this sample.</p>');
  } else if (status) {
   const messages = {budget_reserved:"Daily scan paused to preserve the shared request allowance.",pending:"A daily scan has already started. Refresh shortly to check its results.",failed:"The daily scan was unavailable. Manual market search is available in Discover."};
@@ -48,14 +77,14 @@ function render(){
  } else if(page==="Properties"){
   h=heading("Properties","All submitted opportunities and research records.")+card("Add property",intake())+card("Saved properties",rows.length?rows.map(rowHTML).join(""):'<p class="muted">No saved properties yet.</p>');
  }else if(page==="Discover"){
-  h=heading("Motivated property discovery","Find potential wholesale and flip opportunities using documented property and listing signals.")+card("Market search",'<form id="discover"><div class="grid2">'+field("City","city",searchCity,"text",'name="city" required')+field("State code","state",searchState,"text",'name="state" required')+'</div><label>Stale listing threshold<select name="minimumDays">'+[30,60,90,120].map(n=>'<option value="'+n+'" '+(n===minimumDays?"selected":"")+'>'+n+'+ days</option>').join("")+'</select></label><p class="muted">Single-family, townhouse and manufactured homes only. Price cuts, repairs, estate-sale remarks, foreclosure, short sale, vacancy remarks and prior listing episodes can also qualify regardless of days. Condition and seller motivation require verification.</p><button class="primary" '+(!provider.rentcast?"disabled":"")+'>Find motivated leads</button></form>'+(!provider.rentcast?'<p class="muted">Connect RentCast to enable live property discovery.</p>':""))+(searched?card(listings.length+" matching leads",'<p class="muted">'+scanned+' listings screened in this provider sample. Missing price history or condition evidence is not treated as a match. Ranked by listing evidence, not verified profitability. No properties are automatically saved.</p>'+(listings.length?listings.map((l,i)=>'<div class="deal-row"><div><strong>'+esc(l.formattedAddress)+'</strong><small>'+money(l.price)+' · '+esc(l.squareFootage||"—")+' sqft</small><small>'+esc(l.signals.join(" · "))+'</small></div><button class="secondary" data-import="'+i+'">Save lead</button></div>').join(""):'<p>No qualifying homes found in this sample. Try another market or lower the days threshold.</p>')):"");
+  h=heading("Motivated property discovery","Find potential wholesale and flip opportunities using documented property and listing signals.")+card("Market search",'<form id="discover"><div class="grid2">'+field("City","city",searchCity,"text",'name="city" required')+field("State code","state",searchState,"text",'name="state" required')+'</div><label>Stale listing threshold<select name="minimumDays">'+[30,60,90,120].map(n=>'<option value="'+n+'" '+(n===minimumDays?"selected":"")+'>'+n+'+ days</option>').join("")+'</select></label><p class="muted">Single-family, townhouse and manufactured homes only. Price cuts, repairs, estate-sale remarks, foreclosure, short sale, vacancy remarks and prior listing episodes can also qualify regardless of days. Condition and seller motivation require verification.</p><button class="primary" '+(!provider.rentcast?"disabled":"")+'>Find motivated leads</button></form>'+(!provider.rentcast?'<p class="muted">Connect RentCast to enable live property discovery.</p>':""))+(searched?card(listings.length+" matching leads",'<p class="muted">'+scanned+' listings screened in this provider sample. Missing price history or condition evidence is not treated as a match. Ranked by listing evidence, not verified profitability. No properties are automatically saved.</p>'+(listings.length?listings.map((lead,i)=>discoveryRow(lead,i,"data-import")).join(""):'<p>No qualifying homes found in this sample. Try another market or lower the days threshold.</p>')):"");
   h+=card("Off-market research sources",'<p class="muted">Official research portals — manual access, not live feeds. Verify parcel, ownership, current sale status and authority before making an offer. Tax auctions are a separate acquisition strategy, not automatically assignable deals.</p><div class="deal-row"><div><strong>San Bernardino County</strong><small>Estate administration, tax sales and assessor records</small></div><div><a target="_blank" rel="noopener noreferrer" href="https://wp.sbcounty.gov/sheriff/divisions/public-administrator/">Estate administration</a> · <a target="_blank" rel="noopener noreferrer" href="https://www.sbcountyatc.gov/tax-collector">Tax collector</a> · <a target="_blank" rel="noopener noreferrer" href="https://arc.sbcounty.gov/public-records-request/">Assessor records</a></div></div><div class="deal-row"><div><strong>Riverside County</strong><small>Tax sale inventory and auction information</small></div><a target="_blank" rel="noopener noreferrer" href="https://countytreasurer.org/tax-collector/tax-sale-information">Tax sales</a></div><div class="deal-row"><div><strong>California</strong><small>Statewide public auction directory</small></div><a target="_blank" rel="noopener noreferrer" href="https://sco.ca.gov/ardtax_public_auction.html">Auction resources</a></div><p class="muted">Nationwide expansion: county probate notices, tax sales, code enforcement and authorized off-market feeds are not yet automated. Add an independently verified address and source URL in Properties.</p>');
  }else if(page==="Pipeline")h=heading("Deal pipeline","Track each opportunity from research to closing.")+'<div class="pipeline">'+stages.map(s=>'<section class="card column"><h3>'+s+' <span class="badge">'+rows.filter(x=>x.data.stage===s).length+'</span></h3>'+rows.filter(x=>x.data.stage===s).map(rowHTML).join("")+'</section>').join("")+'</div>';
  else if(page==="Deal analyzer"||page==="People"||page==="Documents"){
   h=heading(page,p?esc(p.address):"Choose a property to begin.")+(p&&draft?picker():promptEmpty());
   if(p&&draft&&c&&page==="Deal analyzer"){
    h+='<div class="stats" id="stats">'+calcStats(c)+'</div>';
-   h+='<div id="deal-snapshot">'+dealSnapshot(draft)+'</div>'+briefingCard(draft);
+   h+='<div id="deal-snapshot">'+dealSnapshot(draft)+'</div>'+listingReview(p,draft)+briefingCard(draft);
    h+=screeningCard(draft);
    h+=card("Property intelligence",'<button class="secondary" data-act="research" '+(!provider.rentcast?"disabled":"")+'>Retrieve live research</button><p class="muted">'+(draft.provider?'Data retrieved '+esc(draft.provider.fetchedAt):"No provider evidence stored. Connect RentCast or enter verified evidence manually.")+'</p>'+(draft.provider?'<details><summary>Raw provider data and comparable listings</summary><pre>'+esc(JSON.stringify(draft.provider,null,2))+'</pre></details><p class="muted">Provider market estimate must be reviewed before entering ARV.</p>':""));
    h+='<div class="dashboard-grid equal">'+card("Valuation & renovation",'<div class="grid2">'+field("Asking price","asking",draft.asking,"number")+field("Subject square feet","sqft",draft.sqft,"number")+field("ARV (blank to use comps)","arv",draft.arv,"number")+field("Estimated repairs","repairs",draft.repairs,"number")+'</div>'+field("ARV evidence","arvSource",draft.arvSource)+field("Repair evidence","repairSource",draft.repairSource))+card("Offer economics",'<div class="grid2">'+[["Buyer closing costs","closingCosts"],["Holding costs","holdingCosts"],["Resale costs","resaleCosts"],["Investor profit target","investorProfit"],["Assignment fee","fee"],["Opening discount (%)","openingDiscount"]].map(([l,k])=>field(l,k,draft[k],"number")).join("")+'</div><div class="result"><span>Spread at asking price</span><strong id="spread">'+money(c.spread)+'</strong></div>')+'</div>';
@@ -130,14 +159,28 @@ async function collect(){
  if(draft.stage==="New")draft.stage="Researching";
  await save();banner(r.warning?"Research saved. "+r.warning:"Property research saved.");
 }
-async function add(address,sourceUrl="",asking=null,signals=[]){
- const p=await api("/api/properties","POST",{address,sourceUrl,asking});rows=[p,...rows.filter(x=>x.id!==p.id)];select(p.id);banner("Property saved.");if(signals.length){const evidence="Discovery signals (listing evidence, not verified condition or authority): "+signals.join(" · ");if(!String(draft.notes||"").includes(evidence)){draft.notes=[draft.notes,evidence].filter(Boolean).join("\n");await save();}}if(provider.rentcast&&!p.data.provider)await collect();
+async function add(address,sourceUrl="",asking=null,signals=[],listing=null){
+ const p=await api("/api/properties","POST",{address,sourceUrl:safeListingUrl(sourceUrl),asking});
+ rows=[p,...rows.filter(x=>x.id!==p.id)];
+ select(p.id);
+ banner("Property saved.");
+ if(listing){
+  draft.sourceUrl= safeListingUrl(draft.sourceUrl) || leadSource(listing);
+  draft.listingMlsNumber= typeof listing.mlsNumber==="string"?listing.mlsNumber.slice(0,100):draft.listingMlsNumber;
+  draft.listingPropertyType= typeof listing.propertyType==="string"?listing.propertyType.slice(0,100):draft.listingPropertyType;
+  draft.discoverySignals=signals.slice(0,12);
+  const evidence="Discovery signals (listing evidence, not verified condition or authority): "+signals.join(" · ");
+  const notes=[draft.notes,evidence].filter(Boolean).join("\n");
+  if(signals.length&&!String(draft.notes||"").includes(evidence)&&notes.length<=10000)draft.notes=notes;
+  await save();
+ }
+ if(provider.rentcast&&!p.data.provider)await collect();
 }
 async function run(fn){if(busy)return;busy=true;try{await fn()}catch(e){banner(e.message,true)}finally{busy=false}}
 document.addEventListener("click",e=>{
  const b=e.target.closest("button");if(!b)return;
- if(b.dataset.nav){nav(b.dataset.nav);return}if(b.dataset.select){select(b.dataset.select);return}if(b.dataset.import!==undefined){const l=listings[Number(b.dataset.import)];run(()=>add(l.formattedAddress,"",l.price??null,l.signals||[]));return}
- if(b.dataset.dailyLead!==undefined){const lead=dailyRun?.listings?.[Number(b.dataset.dailyLead)];if(lead)run(()=>add(lead.formattedAddress,"",lead.price??null,lead.signals));return}
+ if(b.dataset.nav){nav(b.dataset.nav);return}if(b.dataset.select){select(b.dataset.select);return}if(b.dataset.import!==undefined){const l=listings[Number(b.dataset.import)];run(()=>add(l.formattedAddress,leadSource(l),l.price??null,l.signals||[],l));return}
+ if(b.dataset.dailyLead!==undefined){const lead=dailyRun?.listings?.[Number(b.dataset.dailyLead)];if(lead)run(()=>add(lead.formattedAddress,leadSource(lead),lead.price??null,lead.signals,lead));return}
  if(b.dataset.compRemove!==undefined){draft.comps.splice(Number(b.dataset.compRemove),1);render();return}if(b.dataset.buyerRemove!==undefined){draft.buyers.splice(Number(b.dataset.buyerRemove),1);render();return}
  if(b.dataset.act==="ai")run(async()=>{const p=current();if(!p)return;const id=p.id;if(JSON.stringify(draft)!==JSON.stringify(p.data))await save();if(selected!==id)return;banner("Generating AI briefing…");const a=await api("/api/analysis","POST",{id});if(selected!==id)return; if(current().revision!==a.revision)throw Error("Property changed; generate again.");draft.aiBriefing=a;await save();banner("AI briefing saved.");});if(b.dataset.act==="save")run(()=>save());if(b.dataset.act==="research")run(()=>collect());if(b.dataset.act==="download"&&ready()){const a=document.createElement("a");const url=URL.createObjectURL(new Blob([documentText()],{type:"text/plain"}));a.href=url;a.download="offer-worksheet.txt";a.click();URL.revokeObjectURL(url)}
 });
