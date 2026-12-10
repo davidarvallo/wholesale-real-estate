@@ -73,7 +73,7 @@ export default {fetch(req){return protect(req,async({c,access})=>{
   try {
    const raw = await lookup("listings/sale", {state, status: "Active", limit: "500"}, true);
    result = {status: "ready", state, day, scanned: raw.length, listings: rankedListings(raw, 60).slice(0, 20).map(
-    ({formattedAddress, price, squareFootage, signals}) => ({formattedAddress, price, squareFootage, signals})
+    ({formattedAddress, price, squareFootage, signals, propertyType, mlsName, mlsNumber, listingUrl, sourceUrl}) => ({formattedAddress, price, squareFootage, signals, propertyType, mlsName, mlsNumber, listingUrl, sourceUrl})
    )};
   } catch {
    result = {status: "failed", state, day};
