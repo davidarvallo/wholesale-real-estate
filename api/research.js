@@ -1,5 +1,23 @@
 import {json,protect,sb} from "../lib/backend.js";
 const cap=()=>Math.min(1000,Math.max(1,Math.floor(Number(process.env.RENTCAST_MONTHLY_REQUEST_LIMIT)||50)));
+export function screenListing(l, minimumDays=60){
+ if(!["single family","townhouse","manufactured"].includes(String(l.propertyType||"").toLowerCase())||!l.formattedAddress)return null;
+ const days=typeof l.daysOnMarket==="number"&&Number.isFinite(l.daysOnMarket)&&l.daysOnMarket>=0?l.daysOnMarket:null;
+ const signals=[];
+ if(days!==null&&days>=minimumDays)signals.push(days+" days on market");
+ const prices=[l.originalListPrice,l.originalPrice].filter(p=>typeof p==="number"&&Number.isFinite(p)&&p>0);
+ for(const h of Object.values(l.history||{})){
+  if(h&&h.event==="Sale Listing"&&l.listedDate&&h.listedDate===l.listedDate&&typeof h.price==="number"&&h.price>0)prices.push(h.price);
+ }
+ const original=prices.length?Math.max(...prices):null;
+ const reduction=original&&typeof l.price==="number"&&l.price>0&&original>l.price?original-l.price:0;
+ if(reduction)signals.push("Recorded price reduction: $"+reduction.toLocaleString("en-US"));
+ const description=[l.description,l.publicRemarks,l.remarks].filter(v=>typeof v==="string").join(" ");
+ const distress=description.replace(/\b(?:no|not)\s+(?:a\s+)?(?:fixer[ -]upper|major repairs|full rehab|needs?\s+(?:repairs|work|tlc))/gi,"").match(/\b(?:needs? (?:extensive |major |cosmetic )?(?:repairs|renovation|work|tlc)|fixer[ -]upper|requires (?:repairs|renovation)|major repairs|handyman special|full rehab)\b/i);
+ if(distress)signals.push("Listing states: "+distress[0]);
+ if(!signals.length)return null;
+ return {...l,signals,screenScore:(reduction?2:0)+(distress?2:0)+(days!==null&&days>=minimumDays?1:0)};
+}
 export default {fetch(req){return protect(req,async({c,access})=>{
  const key=process.env.RENTCAST_API_KEY;
  if(req.method==="GET")return json({rentcast:!!key,monthlyLimit:cap()});
@@ -15,7 +33,7 @@ export default {fetch(req){return protect(req,async({c,access})=>{
  }
  const fetchedAt=new Date().toISOString();
  try{
- if(b.kind==="discover"&&typeof b.city==="string"&&/^[A-Z]{2}$/.test(b.state))return json({fetchedAt,listings:await lookup("listings/sale",{city:b.city.slice(0,100),state:b.state,status:"Active",limit:"25"})});
+ if(b.kind==="discover"&&typeof b.city==="string"&&/^[A-Z]{2}$/.test(b.state)){const raw=await lookup("listings/sale",{city:b.city.slice(0,100),state:b.state,status:"Active",limit:"100"});if(!Array.isArray(raw))throw Error("Unexpected listing response.");const minimumDays=[30,60,90,120].includes(b.minimumDays)?b.minimumDays:60;return json({fetchedAt,scanned:raw.length,listings:raw.map(l=>screenListing(l,minimumDays)).filter(Boolean).sort((a,b)=>b.screenScore-a.screenScore||(b.daysOnMarket||0)-(a.daysOnMarket||0))});}
  if(b.kind==="property"&&typeof b.address==="string"&&b.address.trim().length>=8&&b.address.length<=500){
  const record=await lookup("properties",{address:b.address});let valuation=null,warning="";
  try{valuation=await lookup("avm/value",{address:b.address})}catch(e){warning=e.message}
