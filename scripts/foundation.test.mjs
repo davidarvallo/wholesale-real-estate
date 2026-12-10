@@ -19,6 +19,7 @@ test("deal economics and validation",()=>{
 test("authentication, property API, stale revision and quota (mocked)",async()=>{
  const old=globalThis.fetch;
  Object.assign(process.env,{SUPABASE_URL:"https://database.example",SUPABASE_PUBLISHABLE_KEY:"test-key",OWNER_USER_ID:owner});
+ process.env.RENTCAST_DISCOVERY_ENABLED="true";
  let rows=[],authorized=owner,reserve=true,providerCalls=0;
  globalThis.fetch=async(url,init={})=>{
   const u=new URL(url),p=u.pathname,method=init.method||"GET";
@@ -47,7 +48,7 @@ test("authentication, property API, stale revision and quota (mocked)",async()=>
   delete process.env.RENTCAST_API_KEY;assert.equal((await research.fetch(req("/api/research","POST",{kind:"discover",city:"Test",state:"CA"}))).status,503);
   process.env.RENTCAST_API_KEY="fake";reserve=false;assert.equal((await research.fetch(req("/api/research","POST",{kind:"discover",city:"Test",state:"CA"}))).status,502);assert.equal(providerCalls,0);
   reserve=true;assert.equal((await research.fetch(req("/api/research","POST",{kind:"discover",city:"Test",state:"CA"}))).status,200);assert.equal(providerCalls,1);
- }finally{globalThis.fetch=old;for(const k of ["SUPABASE_URL","SUPABASE_PUBLISHABLE_KEY","OWNER_USER_ID","RENTCAST_API_KEY"])delete process.env[k]}
+ }finally{globalThis.fetch=old;for(const k of ["SUPABASE_URL","SUPABASE_PUBLISHABLE_KEY","OWNER_USER_ID","RENTCAST_API_KEY","RENTCAST_DISCOVERY_ENABLED"])delete process.env[k]}
 });
 
 test("browser-origin guard supports proxied and privacy-filtered same-origin requests",()=>{
