@@ -1,6 +1,6 @@
 const pages=["Overview","Properties","Discover","Deal analyzer","People","Pipeline","Documents","Learning","Settings"];
 const symbols=["▦","⌂","⌕","▤","♙","▥","▧","◎","⚙"];
-let rows=[],selected=null,draft=null,page="Overview",provider={rentcast:false,monthlyLimit:50},listings=[],searched=false,scanned=0,minimumDays=60,searchCity="",searchState="CA",busy=false;
+let rows=[],selected=null,draft=null,page="Overview",provider={rentcast:false,monthlyLimit:50},listings=[],searched=false,scanned=0,minimumDays=60,searchCity="",searchState="",dailyRun=null,busy=false;
 const $=id=>document.getElementById(id),esc=x=>String(x??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 const money=n=>n==null?"—":new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(n);
 const num=v=>v.trim()===""?null:Number(v);
@@ -8,6 +8,26 @@ async function api(path,method="GET",body){const response=await fetch(path,{meth
 function banner(message,error=false){$("message").innerHTML=message?'<div class="alert '+(error?"error":"")+'">'+esc(message)+(message.includes("Sign in")?' <a href="/api/session" target="_top">Sign in</a>':"")+"</div>":"";}
 function current(){return rows.find(p=>p.id===selected)}
 function select(id,dest="Deal analyzer"){const p=rows.find(p=>p.id===id);if(!p)return;selected=id;draft=structuredClone(p.data);nav(dest)}
+function dailyCard() {
+ if (!provider.rentcast) return "";
+ const status = dailyRun?.status;
+ let body = '<p>Checking the daily scan…</p>';
+ if (status === "ready") {
+  const results = dailyRun.listings.map((lead, i) => '<div class="deal-row"><div><strong>'+esc(lead.formattedAddress)+'</strong><small>'+money(lead.price)+' · '+esc(lead.signals.join(" · "))+'</small></div><button class="secondary" data-daily-lead="'+i+'">Save lead</button></div>').join("");
+  body = '<p>State: '+esc(dailyRun.state)+' · '+dailyRun.scanned+' listings screened. Ranked by listing signals. Analyze a saved lead to assess margin.</p>'+(results||'<p>No qualifying leads in this sample.</p>');
+ } else if (status) {
+  const messages = {budget_reserved:"Daily scan paused to preserve the shared request allowance.",pending:"A daily scan has already started. Refresh shortly to check its results.",failed:"The daily scan was unavailable. Manual market search is available in Discover."};
+  body = '<p>'+esc(messages[status] || messages.failed)+'</p>';
+ }
+ return card("Daily nationwide discovery",body+'<small>One rotating state per UTC day, on the first signed-in visit. Covers all 50 states over time.</small>');
+}
+function highestPotential() {
+ return rows.filter(row => !["Closed","Passed"].includes(row.data.stage)).map(row => ({row,spread:evaluate(row.data).spread}))
+  .sort((a,b)=>(b.spread ?? -Infinity)-(a.spread ?? -Infinity)).slice(0,5).map(({row,spread}) =>
+    '<div class="deal-row"><div><strong>'+esc(row.address)+'</strong><small>'+(
+     spread===null?"Needs underwriting":money(spread)+" estimated assignment room at asking"
+    )+'</small></div><button class="secondary" data-select="'+esc(row.id)+'">Analyze</button></div>').join("");
+}
 function nav(dest){page=dest;banner("");render();document.querySelector('.sidebar').classList.remove('open')}
 function field(label,key,value,type="text",extra=""){return '<label class="field"><span>'+esc(label)+'</span><input type="'+type+'" data-key="'+key+'" value="'+esc(value??"")+'" '+(type==="number"?'min="0"':'')+' '+extra+'></label>'}
 function stat(label,value,detail){return '<div class="card stat"><div class="stat-label">'+esc(label)+'</div><strong>'+esc(value)+'</strong><p>'+esc(detail)+'</p></div>'}
@@ -24,7 +44,7 @@ function render(){
  const p=current(),c=draft?evaluate(draft):null;
  if(page==="Overview"){
   const active=rows.filter(x=>["Qualified","Offer prepared","Under contract","Buyer review","Closing"].includes(x.data.stage));
-  h=heading("Deal command center","Find, evaluate and move properties through your wholesale pipeline.")+'<section class="hero"><div class="hero-decoration"></div><div class="hero-content"><div class="eyebrow">PROPERTY INTAKE</div><h2>Every deal starts with an address.</h2><p>Submit a property to launch a new deal workspace.</p>'+intake()+'</div></section><div class="stats">'+stat("Properties tracked",rows.length,"Your property portfolio")+stat("Active opportunities",active.length,"Qualified or in progress")+stat("Target fee pipeline",money(active.reduce((n,x)=>n+x.data.fee,0)),"Unrealized targets")+stat("Closed deals",rows.filter(x=>x.data.stage==="Closed").length,"Marked closed")+'</div><div class="dashboard-grid">'+card("Recent properties",rows.length?rows.slice(0,5).map(rowHTML).join(""):'<div class="empty-state"><h3>No properties yet</h3><p>Add an address above to build your pipeline.</p></div>')+card("Action center",rows.slice(0,4).map(rowHTML).join("")+'<div class="action-item"><span class="action-circle amber"></span><div><strong>Property data '+(provider.rentcast?'connected':'setup')+'</strong><small>'+(provider.rentcast?'Live research available':'RentCast API key required')+'</small></div></div><button class="secondary full" data-nav="Settings">Review integrations</button>')+'</div>';
+  h=heading("Deal command center","Find, evaluate and move properties through your wholesale pipeline.")+'<section class="hero"><div class="hero-decoration"></div><div class="hero-content"><div class="eyebrow">PROPERTY INTAKE</div><h2>Every deal starts with an address.</h2><p>Submit a property to launch a new deal workspace.</p>'+intake()+'</div></section><div class="stats">'+stat("Properties tracked",rows.length,"Your property portfolio")+stat("Active opportunities",active.length,"Qualified or in progress")+stat("Target fee pipeline",money(active.reduce((n,x)=>n+x.data.fee,0)),"Unrealized targets")+stat("Closed deals",rows.filter(x=>x.data.stage==="Closed").length,"Marked closed")+'</div><div class="dashboard-grid">'+card("Highest-potential saved deals",highestPotential()||'<div class="empty-state"><h3>No properties yet</h3><p>Add an address above to build your pipeline.</p></div>')+card("Action center",rows.slice(0,4).map(rowHTML).join("")+'<div class="action-item"><span class="action-circle amber"></span><div><strong>Property data '+(provider.rentcast?'connected':'setup')+'</strong><small>'+(provider.rentcast?'Live research available':'RentCast API key required')+'</small></div></div><button class="secondary full" data-nav="Settings">Review integrations</button>')+'</div>'+dailyCard();
  } else if(page==="Properties"){
   h=heading("Properties","All submitted opportunities and research records.")+card("Add property",intake())+card("Saved properties",rows.length?rows.map(rowHTML).join(""):'<p class="muted">No saved properties yet.</p>');
  }else if(page==="Discover"){
@@ -49,7 +69,7 @@ function render(){
    h+=card("Preliminary offer worksheet",'<p class="muted">Planning worksheet for professional review. State-specific purchase and assignment agreements require reviewed templates.</p><pre class="document">'+esc(documentText())+'</pre><button class="primary" data-act="download" '+(!ready()?"disabled":"")+'>Download worksheet</button>');
   }
  }else if(page==="Learning")h=heading("Learning center","Learn each step while working on your deals.")+'<div class="grid2">'+[["Acquisition","Verify ownership and seller circumstances, then evaluate property evidence."],["Comps & ARV","Use similar recent closed sales and verify renovated condition."],["Offer economics","Subtract repairs, resale, holding, closing costs and investor profit from ARV. Reserve your target fee."],["Disposition","Verify buyer criteria, funding and current interest."],["Contracts & closing","Obtain local review of assignability, disclosures, deadlines, escrow and title."],["Follow-ups","Track agreed next steps, dates and permitted communications."]].map(([t,b])=>card(t,'<p>'+b+'</p>')).join("")+'</div>';
- else if(page==="Settings")h=heading("Settings & integrations","Your project configuration and development roadmap.")+'<div class="grid2">'+card("Project configuration",'<dl><dt>Market</dt><dd>Nationwide, US</dd><dt>Monthly target</dt><dd>$100</dd><dt>Automation</dt><dd>Maximum permitted</dd><dt>Sourcing</dt><dd>On-market + off-market (planned)</dd><dt>Property types</dt><dd>All; type-specific underwriting required</dd><dt>Assignment fee</dt><dd>Flexible by deal</dd><dt>Outreach</dt><dd>Approved initial contact; compliant follow-ups planned</dd></dl>')+card("Data & automation",'<div class="integration"><strong>RentCast API</strong><span class="badge">'+(provider.rentcast?"Connected":"Key required")+'</span></div><div class="integration"><strong>Request cap</strong><span class="badge">'+provider.monthlyLimit+'/month (shared with AI)</span></div><div class="integration"><strong>AI deal briefing</strong><span class="badge">Available with OpenAI key</span></div>'+["Seller skip tracing","Cash buyer discovery","Contract templates and e-signature","Recurring search workflows"].map(x=>'<div class="integration"><strong>'+x+'</strong><span class="badge">Planned</span></div>').join(""))+'</div>'+card("Connect property data",'<p>Configure the server secret RENTCAST_API_KEY and set RENTCAST_MONTHLY_REQUEST_LIMIT to the provider plan. Set spending limits at the provider too.</p><a class="secondary" href="https://www.rentcast.io/api" target="_blank" rel="noreferrer">RentCast API</a>')+card("Development roadmap",'<p>1. Validate real property research and comps.<br>2. Add automated market scans and screening.<br>3. Build seller and cash buyer discovery.<br>4. Integrate AI negotiation, approvals and messages.<br>5. Add state-specific reviewed contracts, signing and closing.<br>6. Validate all workflows and cost limits.</p>');
+ else if(page==="Settings")h=heading("Settings & integrations","Your project configuration and development roadmap.")+'<div class="grid2">'+card("Project configuration",'<dl><dt>Market</dt><dd>Nationwide, US</dd><dt>Monthly target</dt><dd>$100</dd><dt>Automation</dt><dd>Maximum permitted</dd><dt>Sourcing</dt><dd>On-market + off-market (planned)</dd><dt>Property types</dt><dd>All; type-specific underwriting required</dd><dt>Assignment fee</dt><dd>Flexible by deal</dd><dt>Outreach</dt><dd>Automated permitted initial outreach and follow-ups (planned)</dd><dt>Languages</dt><dd>English and Spanish</dd><dt>Acquisition</dt><dd>Assignment-first; minimal upfront capital</dd><dt>Purchase ceiling</dt><dd>Based on deal economics</dd><dt>Buyer network</dt><dd>Build our network and discover new buyers</dd><dt>Discovery</dt><dd>Daily rotating state on first signed-in visit</dd></dl>')+card("Data & automation",'<div class="integration"><strong>RentCast API</strong><span class="badge">'+(provider.rentcast?"Connected":"Key required")+'</span></div><div class="integration"><strong>Request cap</strong><span class="badge">'+provider.monthlyLimit+'/month (shared with AI)</span></div><div class="integration"><strong>AI deal briefing</strong><span class="badge">Available with OpenAI key</span></div>'+["Seller skip tracing","Cash buyer discovery","Contract templates and e-signature","Recurring search workflows"].map(x=>'<div class="integration"><strong>'+x+'</strong><span class="badge">Planned</span></div>').join(""))+'</div>'+card("Connect property data",'<p>Configure the server secret RENTCAST_API_KEY and set RENTCAST_MONTHLY_REQUEST_LIMIT to the provider plan. Set spending limits at the provider too.</p><a class="secondary" href="https://www.rentcast.io/api" target="_blank" rel="noreferrer">RentCast API</a>')+card("Development roadmap",'<p>1. Validate real property research and comps.<br>2. Add automated market scans and screening.<br>3. Build seller and cash buyer discovery.<br>4. Integrate AI negotiation, approvals and messages.<br>5. Add state-specific reviewed contracts, signing and closing.<br>6. Validate all workflows and cost limits.</p>');
  $("view").innerHTML=h; 
 }
 
@@ -106,6 +126,7 @@ async function run(fn){if(busy)return;busy=true;try{await fn()}catch(e){banner(e
 document.addEventListener("click",e=>{
  const b=e.target.closest("button");if(!b)return;
  if(b.dataset.nav){nav(b.dataset.nav);return}if(b.dataset.select){select(b.dataset.select);return}if(b.dataset.import!==undefined){const l=listings[Number(b.dataset.import)];run(()=>add(l.formattedAddress,"",l.price??null,l.signals||[]));return}
+ if(b.dataset.dailyLead!==undefined){const lead=dailyRun?.listings?.[Number(b.dataset.dailyLead)];if(lead)run(()=>add(lead.formattedAddress,"",lead.price??null,lead.signals));return}
  if(b.dataset.compRemove!==undefined){draft.comps.splice(Number(b.dataset.compRemove),1);render();return}if(b.dataset.buyerRemove!==undefined){draft.buyers.splice(Number(b.dataset.buyerRemove),1);render();return}
  if(b.dataset.act==="ai")run(async()=>{const p=current();if(!p)return;const id=p.id;banner("Generating AI briefing…");const a=await api("/api/analysis","POST",{id});if(selected!==id)return; if(current().revision!==a.revision)throw Error("Property changed; generate again.");draft.aiBriefing=a;await save();banner("AI briefing saved.");});if(b.dataset.act==="save")run(()=>save());if(b.dataset.act==="research")run(()=>collect());if(b.dataset.act==="download"&&ready()){const a=document.createElement("a");const url=URL.createObjectURL(new Blob([documentText()],{type:"text/plain"}));a.href=url;a.download="offer-worksheet.txt";a.click();URL.revokeObjectURL(url)}
 });
@@ -125,5 +146,11 @@ document.addEventListener("submit",e=>{
  if(id==="buyer"){draft.buyers.push({name:f.get("name"),contact:f.get("contact"),maxPrice:num(f.get("maxPrice")),notes:f.get("notes"),verified:f.has("verified")});render()}
 });
 $("menu").addEventListener("click",()=>document.querySelector(".sidebar").classList.toggle("open"));
-render();run(async()=>{const [p,s]=await Promise.all([api("/api/properties"),api("/api/research")]);rows=p;provider=s;if(p.length){selected=p[0].id;draft=structuredClone(p[0].data)}render()});
+render();run(async()=>{const [p,s]=await Promise.all([api("/api/properties"),api("/api/research")]);rows=p;provider=s;if(p.length){selected=p[0].id;draft=structuredClone(p[0].data)}render();void startDailyDiscovery();});
+async function startDailyDiscovery(){
+ if(!provider.rentcast)return;
+ try{dailyRun=await api("/api/research","POST",{kind:"daily-discovery"})}catch{dailyRun={status:"failed"}}
+ render();
+}
+
 
