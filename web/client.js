@@ -22,9 +22,14 @@ async function api(path,method="GET",body){
  const options={method,headers:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body)};
  let response=await fetch(path,options);
  if(response.status===401&&await restoreSession())response=await fetch(path,options);
- const result=await response.json();
+ let result;
+ try{result=await response.json();}catch{result=null;}
  if(method==="POST"&&["/api/fixer-search","/api/research","/api/analysis"].includes(path))await refreshUsage();
- if(!response.ok)throw Error(result.error||"Request failed.");
+ if(!response.ok){
+  const fallback=response.status===401?"Sign in required.":response.status>=500?"The service is temporarily unavailable. Try again shortly.":"Request failed.";
+  throw Error(typeof result?.error==="string"?result.error:fallback);
+ }
+ if(result===null)throw Error("The service returned an unreadable response. Try again shortly.");
  return result;
 }
 function banner(message,error=false){$("message").innerHTML=message?'<div class="alert '+(error?"error":"")+'">'+esc(message)+(message.includes("Sign in")?' <a href="/api/session" target="_top">Sign in</a>':"")+"</div>":"";}
@@ -532,7 +537,20 @@ document.addEventListener("submit",e=>{
  if(id==="buyer")run(async()=>{if(draft.buyers.length>=100)throw Error("This deal has reached its buyer limit.");draft.buyers.push({name:f.get("name"),contact:f.get("contact"),maxPrice:num(f.get("maxPrice")),notes:f.get("notes"),verified:f.has("verified")} );await save();});
 });
 $("menu").addEventListener("click",()=>document.querySelector(".sidebar").classList.toggle("open"));
-render();run(async()=>{const [p,s]=await Promise.all([api("/api/properties"),api("/api/research"),loadWorkspace(),refreshUsage()]);rows=p;provider=s;if(p.length){selected=p[0].id;draft=structuredClone(p[0].data)}render();});
+async function initializeDashboard(){
+ const [properties,settings]=await Promise.allSettled([
+  api("/api/properties"),api("/api/research"),loadWorkspace(),refreshUsage()
+ ]);
+ if(properties.status==="fulfilled"&&Array.isArray(properties.value)){
+  rows=properties.value;
+  if(rows.length){selected=rows[0].id;draft=structuredClone(rows[0].data);}
+ }
+ if(settings.status==="fulfilled")provider=settings.value;
+ render();
+ if(properties.status==="rejected")banner(properties.reason.message,true);
+ else if(settings.status==="rejected")banner("Property research status is unavailable. Saved deals are available.",true);
+}
+render();run(initializeDashboard);
 
 
 
