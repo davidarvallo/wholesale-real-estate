@@ -64,6 +64,9 @@ export default {fetch(req){return protect(req,async({c,access})=>{
  if(req.method!=="POST")return json({error:"Method not allowed."},405);
  if(!key)return json({error:"Connect RentCast before requesting live data."},503);
  const b=await req.json();
+ if(["discover","daily-discovery"].includes(b.kind)&&process.env.RENTCAST_DISCOVERY_ENABLED!=="true"){
+  return json({status:"paused",scanned:0,listings:[]});
+ }
  async function lookup(path,params,alreadyReserved=false){
   if(!alreadyReserved){
   const reserved=await sb(c,"/rest/v1/rpc/reserve_provider_request",access,{method:"POST",body:JSON.stringify({request_cap:cap()})});
