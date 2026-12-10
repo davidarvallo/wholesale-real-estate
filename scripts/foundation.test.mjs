@@ -4,6 +4,7 @@ import {empty,evaluate} from "../lib/deals.js";
 import properties from "../api/properties.js";
 import research from "../api/research.js";
 import session from "../api/session.js";
+import {sameOrigin} from "../lib/backend.js";
 import {validDeal} from "../lib/validation.js";
 const owner="11111111-1111-4111-8111-111111111111";
 const id="22222222-2222-4222-8222-222222222222";
@@ -47,4 +48,15 @@ test("authentication, property API, stale revision and quota (mocked)",async()=>
   process.env.RENTCAST_API_KEY="fake";reserve=false;assert.equal((await research.fetch(req("/api/research","POST",{kind:"discover",city:"Test",state:"CA"}))).status,502);assert.equal(providerCalls,0);
   reserve=true;assert.equal((await research.fetch(req("/api/research","POST",{kind:"discover",city:"Test",state:"CA"}))).status,200);assert.equal(providerCalls,1);
  }finally{globalThis.fetch=old;for(const k of ["SUPABASE_URL","SUPABASE_PUBLISHABLE_KEY","OWNER_USER_ID","RENTCAST_API_KEY"])delete process.env[k]}
+});
+
+test("browser-origin guard supports proxied and privacy-filtered same-origin requests",()=>{
+ const check=headers=>sameOrigin(new Request("https://internal.example/api/session",{method:"POST",headers}));
+ assert.equal(check({"sec-fetch-site":"same-origin",origin:"null"}),true);
+ assert.equal(check({"sec-fetch-site":"same-origin",origin:"https://public.example"}),true);
+ assert.equal(check({"sec-fetch-site":"cross-site",origin:"null"}),false);
+ assert.equal(check({"sec-fetch-site":"same-site",origin:"https://internal.example"}),false);
+ assert.equal(check({origin:"null"}),false);
+ assert.equal(check({}),false);
+ assert.equal(check({origin:"https://internal.example"}),true);
 });
