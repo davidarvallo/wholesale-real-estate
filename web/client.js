@@ -1,6 +1,6 @@
 const pages=["Overview","Properties","Discover","Deal analyzer","People","Pipeline","Documents","Learning","Settings"];
 const symbols=["▦","⌂","⌕","▤","♙","▥","▧","◎","⚙"];
-let rows=[],selected=null,draft=null,page="Overview",provider={rentcast:false,monthlyLimit:50},searchCity="",searchState="",searched=false,webLeads=[],webSearchStatus="",busy=false;
+let rows=[],selected=null,draft=null,page="Overview",provider={rentcast:false,monthlyLimit:50},searchCity="",searchState="",marketState="",marketArea="",marketStatus="",marketOptions=null,searched=false,webLeads=[],webSearchStatus="",busy=false;
 const $=id=>document.getElementById(id),esc=x=>String(x??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 const money=n=>n==null?"—":new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(n);
 const num=v=>v.trim()===""?null:Number(v);
@@ -43,6 +43,38 @@ function listingLink(address, direct, mlsNumber) {
 function discoveryCard(){
  return card("Find a fixer",'<p>Search public listings and county records before spending a property research request.</p><button class="secondary" data-nav="Discover">Open fixer search</button>');
 }
+const marketStates="AL:01:Alabama|AK:02:Alaska|AZ:04:Arizona|AR:05:Arkansas|CA:06:California|CO:08:Colorado|CT:09:Connecticut|DE:10:Delaware|DC:11:District of Columbia|FL:12:Florida|GA:13:Georgia|HI:15:Hawaii|ID:16:Idaho|IL:17:Illinois|IN:18:Indiana|IA:19:Iowa|KS:20:Kansas|KY:21:Kentucky|LA:22:Louisiana|ME:23:Maine|MD:24:Maryland|MA:25:Massachusetts|MI:26:Michigan|MN:27:Minnesota|MS:28:Mississippi|MO:29:Missouri|MT:30:Montana|NE:31:Nebraska|NV:32:Nevada|NH:33:New Hampshire|NJ:34:New Jersey|NM:35:New Mexico|NY:36:New York|NC:37:North Carolina|ND:38:North Dakota|OH:39:Ohio|OK:40:Oklahoma|OR:41:Oregon|PA:42:Pennsylvania|RI:44:Rhode Island|SC:45:South Carolina|SD:46:South Dakota|TN:47:Tennessee|TX:48:Texas|UT:49:Utah|VT:50:Vermont|VA:51:Virginia|WA:53:Washington|WV:54:West Virginia|WI:55:Wisconsin|WY:56:Wyoming".split("|").map(row=>row.split(":"));
+const marketCache=new Map();
+let marketRequest=0;
+function marketPicker(){
+ const options=(names,kind)=>names.map(name=>{
+  const value=kind+":"+name;
+  return '<option value="'+esc(value)+'" '+(marketArea===value?"selected":"")+'>'+esc(name)+'</option>';
+ }).join("");
+ const stateOptions=marketStates.map(([code,,name])=>'<option value="'+code+'" '+(marketState===code?"selected":"")+'>'+name+'</option>').join("");
+ const areas=marketOptions?'<optgroup label="Cities and towns">'+options(marketOptions.places,"place")+'</optgroup><optgroup label="Counties">'+options(marketOptions.counties,"county")+'</optgroup>':"";
+ const areaPicker=marketState?'<label class="field"><span>City or county</span><select id="market-area" name="area"><option value="">Entire state</option>'+areas+'</select></label>':"";
+ const retry=marketStatus==="error"?'<button type="button" class="secondary" data-market-retry="1">Reload city and county choices</button>':"";
+ return '<div class="grid2"><label class="field"><span>State</span><select id="market-state" name="state"><option value="">Nationwide</option>'+stateOptions+'</select></label>'+areaPicker+'</div>'+(marketStatus==="loading"?'<p role="status">Loading cities and counties…</p>':retry);
+}
+async function loadMarketOptions(state){
+ const request=++marketRequest;
+ const fips=marketStates.find(([code])=>code===state)?.[1];
+ marketOptions=marketCache.get(state)||null;
+ marketStatus=fips&&!marketOptions?"loading":"";
+ if(page==="Discover")render();
+ if(!fips||marketOptions)return;
+ try{
+  const data=await api("/api/markets?state="+fips);
+  marketCache.set(state,data);
+  if(request!==marketRequest)return;
+  marketOptions=data;marketStatus="";
+ }catch{
+  if(request!==marketRequest)return;
+  marketStatus="error";
+ }
+ if(page==="Discover")render();
+}
 function sourceSearch(query){
  return esc("https://www.google.com/search?"+new URLSearchParams({q:query}));
 }
@@ -73,7 +105,7 @@ function render(){
  } else if(page==="Properties"){
   h=heading("Properties","All submitted opportunities and research records.")+card("Add property",intake())+card("Saved properties",rows.length?rows.map(rowHTML).join(""):'<p class="muted">No saved properties yet.</p>');
  }else if(page==="Discover"){
-  h=heading("Fixer property discovery","Search nationwide without using property research requests.")+card("Choose a market",'<form id="discover"><div class="grid2">'+field("City or county (optional)","city",searchCity,"text",'name="city" maxlength="100"')+field("State code (optional)","state",searchState,"text",'name="state" maxlength="2" pattern="[A-Za-z]{2}"')+'</div><button class="primary" name="mode" value="in-site">Find fixer leads</button> <button class="secondary" name="mode" value="public">Build free search links</button></form><p class="muted">Leave both blank to sample nationwide leads. In-site search uses the connected OpenAI account and is limited to 30 searches per UTC month. Free links remain available.</p>');
+  h=heading("Fixer property discovery","Search nationwide without using property research requests.")+card("Choose a market",'<form id="discover">'+marketPicker()+'<button class="primary" name="mode" value="in-site">Find fixer leads</button> <button class="secondary" name="mode" value="public">Build free search links</button></form><p class="muted">Choose a state for a statewide search, or narrow it to a city or county. Nationwide samples multiple markets. In-site search uses the connected OpenAI account and is limited to 30 searches per UTC month. Free links remain available.</p>');
   if(searched){
    const market=[searchCity,searchState].filter(Boolean).join(", ")||"United States";
    const searches=[
@@ -186,6 +218,7 @@ async function run(fn){if(busy)return;busy=true;try{await fn()}catch(e){banner(e
 document.addEventListener("click",e=>{
  const b=e.target.closest("button");if(!b)return;
  if(b.dataset.nav){nav(b.dataset.nav);return}if(b.dataset.select){select(b.dataset.select);return}
+ if(b.dataset.marketRetry){void loadMarketOptions(marketState);return}
  if(b.dataset.webLead!==undefined){const lead=webLeads[Number(b.dataset.webLead)];if(lead)run(()=>add(lead.address,lead.sourceUrl,lead));return}
  if(b.dataset.compRemove!==undefined){draft.comps.splice(Number(b.dataset.compRemove),1);render();return}if(b.dataset.buyerRemove!==undefined){draft.buyers.splice(Number(b.dataset.buyerRemove),1);render();return}
  if(b.dataset.act==="ai")run(async()=>{const p=current();if(!p)return;const id=p.id;if(JSON.stringify(draft)!==JSON.stringify(p.data))await save();if(selected!==id)return;banner("Generating AI briefing…");const a=await api("/api/analysis","POST",{id});if(selected!==id)return; if(current().revision!==a.revision)throw Error("Property changed; generate again.");draft.aiBriefing=a;await save();banner("AI briefing saved.");});if(b.dataset.act==="save")run(()=>save());if(b.dataset.act==="research")run(()=>collect());if(b.dataset.act==="download"&&ready()){const a=document.createElement("a");const url=URL.createObjectURL(new Blob([documentText()],{type:"text/plain"}));a.href=url;a.download="offer-worksheet.txt";a.click();URL.revokeObjectURL(url)}
@@ -197,12 +230,19 @@ document.addEventListener("input",e=>{
  if(k.startsWith("seller."))draft.seller[k.split(".")[1]]=value;else draft[k]=value;
  if($("deal-snapshot")){$("deal-snapshot").innerHTML=dealSnapshot(draft);} if($("stats")){$("stats").innerHTML=calcStats(evaluate(draft));$("spread").textContent=money(evaluate(draft).spread)}
 });
-document.addEventListener("change",e=>{if(e.target.id==="picker")select(e.target.value,page)});
+document.addEventListener("change",e=>{
+ if(e.target.id==="picker")select(e.target.value,page);
+ if(e.target.id==="market-state"){
+  marketState=e.target.value;marketArea="";
+  void loadMarketOptions(marketState);
+ }
+ if(e.target.id==="market-area")marketArea=e.target.value;
+});
 document.addEventListener("submit",e=>{
  e.preventDefault();const f=new FormData(e.target),id=e.target.id;
  if(id==="intake")run(()=>add(f.get("address"),f.get("url")));
  if(id==="discover")run(async()=>{
-  searchCity=String(f.get("city")||"").trim();searchState=String(f.get("state")||"").trim().toUpperCase();
+  searchCity=String(f.get("area")||"").split(":").slice(1).join(":");searchState=String(f.get("state")||"");
   searched=true;webLeads=[];webSearchStatus="";
   if(e.submitter?.value==="public"){render();return;}
   webSearchStatus="Searching for advertised fixers…";render();
