@@ -1,5 +1,6 @@
 const pages=["Overview","Properties","Discover","Deal analyzer","People","Buyers","Pipeline","Documents","Learning","Settings"];
 const symbols=["▦","⌂","⌕","▤","♙","♧","▥","▧","◎","⚙"];
+let usage=null;
 let workspace=null,workspaceError="",showPassed=false,reviewLead=null,editingBuyer=null,buyerImport=[];
 let rows=[],selected=null,draft=null,page="Overview",provider={rentcast:false,monthlyLimit:50},searchCity="",searchState="",marketState="",marketArea="",marketStatus="",marketOptions=null,searched=false,webLeads=[],webSearchStatus="",searchFilters={propertyType:"single_family",landStatus:"included",excludeMajor:true,repairs:[],zip:""},busy=false;
 const $=id=>document.getElementById(id),esc=x=>String(x??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
@@ -22,6 +23,7 @@ async function api(path,method="GET",body){
  let response=await fetch(path,options);
  if(response.status===401&&await restoreSession())response=await fetch(path,options);
  const result=await response.json();
+ if(method==="POST"&&["/api/fixer-search","/api/research","/api/analysis"].includes(path))await refreshUsage();
  if(!response.ok)throw Error(result.error||"Request failed.");
  return result;
 }
@@ -118,6 +120,14 @@ function propertyFilters(){
 function sourceSearch(query){
  return esc("https://www.google.com/search?"+new URLSearchParams({q:query}));
 }
+function usageCard(){
+ const counts=usage?'<dl><dt>In-site fixer searches</dt><dd>'+usage.fixer.used+' of '+usage.fixer.limit+' reserved · '+usage.fixer.remaining+' left</dd><dt>Shared property and AI research</dt><dd>'+usage.shared.used+' of '+usage.shared.limit+' reserved · '+usage.shared.remaining+' left</dd></dl>':'<p class="muted">Usage counters are currently unavailable.</p>';
+ return card("Monthly request usage",counts+'<p class="muted">App reservations reset on the first day of each UTC month. Provider billing and allowances can differ. Free public search links use neither counter.</p>');
+}
+async function refreshUsage(){
+ try{usage=await api("/api/usage");}
+ catch{usage=null;}
+}
 function actionQueue(){
  const items=followUpQueue(rows,workspace?.data.buyers||[]);
  const list=items.slice(0,25).map(task=>'<div class="deal-row"><div><strong>'+esc(task.title)+'</strong><small>'+esc(task.detail)+' · '+esc(task.overdue?"Overdue "+task.date:"Due today")+'</small></div><button class="secondary" '+(task.destination==="Buyers"?'data-due-buyer':'data-due-deal')+'="'+esc(task.id)+'" data-due-page="'+esc(task.destination)+'">Open</button></div>').join("");
@@ -151,6 +161,7 @@ function render(){
   h=heading("Properties","All submitted opportunities and research records.")+card("Add property",intake())+card("Saved properties",rows.length?rows.map(rowHTML).join(""):'<p class="muted">No saved properties yet.</p>');
  }else if(page==="Discover"){
   h=heading("Fixer property discovery","Search nationwide without using property research requests.")+card("Choose a market",'<form id="discover">'+marketPicker()+field("ZIP code (optional)","filter-zip",searchFilters.zip,"text",'name="zip" inputmode="numeric" maxlength="5" pattern="[0-9]{5}"')+propertyFilters()+buyBoxControls()+'<button class="primary" name="mode" value="in-site">Find fixer leads</button> <button class="secondary" name="mode" value="public">Build free search links</button></form><p class="muted">Choose a state for a statewide search, or narrow it to a city or county. Nationwide samples multiple markets. In-site search uses the connected OpenAI account and is limited to 30 searches per UTC month. Free links remain available.</p>');
+  h+=usageCard();
   if(searched){
    const market=[searchCity,searchState,searchFilters.zip].filter(Boolean).join(", ")||"United States";
    const searches=[
@@ -191,7 +202,7 @@ function render(){
    h+=card("Preliminary offer worksheet",'<p class="muted">Planning worksheet for professional review. State-specific purchase and assignment agreements require reviewed templates.</p><pre class="document">'+esc(documentText())+'</pre><button class="primary" data-act="download" '+(!ready()?"disabled":"")+'>Download worksheet</button>');
   }
  }else if(page==="Learning")h=heading("Learning center","Learn each step while working on your deals.")+'<div class="grid2">'+[["Acquisition","Verify ownership and seller circumstances, then evaluate property evidence."],["Comps & ARV","Use similar recent closed sales and verify renovated condition."],["Offer economics","Subtract repairs, resale, holding, closing costs and investor profit from ARV. Reserve your target fee."],["Disposition","Verify buyer criteria, funding and current interest."],["Contracts & closing","Obtain local review of assignability, disclosures, deadlines, escrow and title."],["Follow-ups","Track agreed next steps, dates and permitted communications."]].map(([t,b])=>card(t,'<p>'+b+'</p>')).join("")+'</div>';
- else if(page==="Settings")h=heading("Settings & integrations","Your project configuration and development roadmap.")+'<div class="grid2">'+card("Project configuration",'<dl><dt>Market</dt><dd>Nationwide, US</dd><dt>Monthly target</dt><dd>$100</dd><dt>Automation</dt><dd>Maximum permitted</dd><dt>Sourcing</dt><dd>On-market + off-market (planned)</dd><dt>Property types</dt><dd>All; type-specific underwriting required</dd><dt>Assignment fee</dt><dd>Flexible by deal</dd><dt>Outreach</dt><dd>Automated permitted initial outreach and follow-ups (planned)</dd><dt>Languages</dt><dd>English and Spanish</dd><dt>Acquisition</dt><dd>Assignment-first; minimal upfront capital</dd><dt>Purchase ceiling</dt><dd>Based on deal economics</dd><dt>Buyer network</dt><dd>Build our network and discover new buyers</dd><dt>Discovery</dt><dd>Public source search; automatic scans paused</dd></dl>')+card("Data & automation",'<div class="integration"><strong>RentCast API</strong><span class="badge">'+(provider.rentcast?"Connected":"Key required")+'</span></div><div class="integration"><strong>Request cap</strong><span class="badge">'+provider.monthlyLimit+'/month (shared with AI)</span></div><div class="integration"><strong>AI deal briefing</strong><span class="badge">Available with OpenAI key</span></div>'+["Seller skip tracing","Cash buyer discovery","Contract templates and e-signature","Recurring search workflows"].map(x=>'<div class="integration"><strong>'+x+'</strong><span class="badge">Planned</span></div>').join(""))+'</div>'+card("Connect property data",'<p>Configure the server secret RENTCAST_API_KEY and set RENTCAST_MONTHLY_REQUEST_LIMIT to the provider plan. Set spending limits at the provider too.</p><a class="secondary" href="https://www.rentcast.io/api" target="_blank" rel="noreferrer">RentCast API</a>')+card("Development roadmap",'<p>1. Validate real property research and comps.<br>2. Add automated market scans and screening.<br>3. Build seller and cash buyer discovery.<br>4. Integrate AI negotiation, approvals and messages.<br>5. Add state-specific reviewed contracts, signing and closing.<br>6. Validate all workflows and cost limits.</p>');
+ else if(page==="Settings")h=heading("Settings & integrations","Your project configuration and development roadmap.")+usageCard()+'<div class="grid2">'+card("Project configuration",'<dl><dt>Market</dt><dd>Nationwide, US</dd><dt>Monthly target</dt><dd>$100</dd><dt>Automation</dt><dd>Maximum permitted</dd><dt>Sourcing</dt><dd>On-market + off-market (planned)</dd><dt>Property types</dt><dd>All; type-specific underwriting required</dd><dt>Assignment fee</dt><dd>Flexible by deal</dd><dt>Outreach</dt><dd>Automated permitted initial outreach and follow-ups (planned)</dd><dt>Languages</dt><dd>English and Spanish</dd><dt>Acquisition</dt><dd>Assignment-first; minimal upfront capital</dd><dt>Purchase ceiling</dt><dd>Based on deal economics</dd><dt>Buyer network</dt><dd>Build our network and discover new buyers</dd><dt>Discovery</dt><dd>Public source search; automatic scans paused</dd></dl>')+card("Data & automation",'<div class="integration"><strong>RentCast API</strong><span class="badge">'+(provider.rentcast?"Connected":"Key required")+'</span></div><div class="integration"><strong>Request cap</strong><span class="badge">'+provider.monthlyLimit+'/month (shared with AI)</span></div><div class="integration"><strong>AI deal briefing</strong><span class="badge">Available with OpenAI key</span></div>'+["Seller skip tracing","Cash buyer discovery","Contract templates and e-signature","Recurring search workflows"].map(x=>'<div class="integration"><strong>'+x+'</strong><span class="badge">Planned</span></div>').join(""))+'</div>'+card("Connect property data",'<p>Configure the server secret RENTCAST_API_KEY and set RENTCAST_MONTHLY_REQUEST_LIMIT to the provider plan. Set spending limits at the provider too.</p><a class="secondary" href="https://www.rentcast.io/api" target="_blank" rel="noreferrer">RentCast API</a>')+card("Development roadmap",'<p>1. Validate real property research and comps.<br>2. Add automated market scans and screening.<br>3. Build seller and cash buyer discovery.<br>4. Integrate AI negotiation, approvals and messages.<br>5. Add state-specific reviewed contracts, signing and closing.<br>6. Validate all workflows and cost limits.</p>');
  $("view").innerHTML=h; 
 }
 
@@ -521,7 +532,7 @@ document.addEventListener("submit",e=>{
  if(id==="buyer")run(async()=>{if(draft.buyers.length>=100)throw Error("This deal has reached its buyer limit.");draft.buyers.push({name:f.get("name"),contact:f.get("contact"),maxPrice:num(f.get("maxPrice")),notes:f.get("notes"),verified:f.has("verified")} );await save();});
 });
 $("menu").addEventListener("click",()=>document.querySelector(".sidebar").classList.toggle("open"));
-render();run(async()=>{const [p,s]=await Promise.all([api("/api/properties"),api("/api/research"),loadWorkspace()]);rows=p;provider=s;if(p.length){selected=p[0].id;draft=structuredClone(p[0].data)}render();});
+render();run(async()=>{const [p,s]=await Promise.all([api("/api/properties"),api("/api/research"),loadWorkspace(),refreshUsage()]);rows=p;provider=s;if(p.length){selected=p[0].id;draft=structuredClone(p[0].data)}render();});
 
 
 
