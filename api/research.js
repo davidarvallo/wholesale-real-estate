@@ -15,8 +15,17 @@ export function screenListing(l, minimumDays=60){
  const description=[l.description,l.publicRemarks,l.remarks].filter(v=>typeof v==="string").join(" ");
  const distress=description.replace(/\b(?:no|not)\s+(?:a\s+)?(?:fixer[ -]upper|major repairs|full rehab|needs?\s+(?:repairs|work|tlc))/gi,"").match(/\b(?:needs? (?:extensive |major |cosmetic )?(?:repairs|renovation|work|tlc)|fixer[ -]upper|requires (?:repairs|renovation)|major repairs|handyman special|full rehab)\b/i);
  if(distress)signals.push("Listing states: "+distress[0]);
+ const type=String(l.listingType||"").toLowerCase();
+ const special=["foreclosure","short sale"].includes(type);
+ if(special)signals.push("Provider listing type: "+l.listingType);
+ const estate=description.match(/\b(?:probate sale|estate sale|inherited property|estate of (?:the )?deceased)\b/i);
+ if(estate)signals.push("Listing mentions: "+estate[0]);
+ const other=description.match(/\b(?:vacant property|vacant home|bank[ -]owned|reo property|cash buyers only|uninhabitable|sold as[ -]is|seller financing available)\b/i);
+ if(other)signals.push("Listing mentions: "+other[0]);
+ const relisted=Object.values(l.history||{}).some(h=>h?.event==="Sale Listing"&&h.removedDate&&l.listedDate&&Date.parse(h.removedDate)<Date.parse(l.listedDate));
+ if(relisted)signals.push("Prior listing episode recorded");
  if(!signals.length)return null;
- return {...l,signals,screenScore:(reduction?2:0)+(distress?2:0)+(days!==null&&days>=minimumDays?1:0)};
+ return {...l,signals,screenScore:(reduction?2:0)+(distress?2:0)+(special?2:0)+(estate?2:0)+(other?1:0)+(relisted?1:0)+(days!==null&&days>=minimumDays?1:0)};
 }
 export default {fetch(req){return protect(req,async({c,access})=>{
  const key=process.env.RENTCAST_API_KEY;
