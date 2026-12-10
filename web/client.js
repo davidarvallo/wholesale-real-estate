@@ -4,7 +4,26 @@ let rows=[],selected=null,draft=null,page="Overview",provider={rentcast:false,mo
 const $=id=>document.getElementById(id),esc=x=>String(x??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 const money=n=>n==null?"—":new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(n);
 const num=v=>v.trim()===""?null:Number(v);
-async function api(path,method="GET",body){const response=await fetch(path,{method,headers:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body)});const result=await response.json();if(!response.ok)throw Error(result.error||"Request failed.");return result;}
+let sessionRefresh;
+function restoreSession(){
+ if(!sessionRefresh){
+  const refresh=async()=>{
+   const response=await fetch("/api/session",{method:"POST",body:new URLSearchParams({action:"refresh"})});
+   return response.ok;
+  };
+  sessionRefresh=(navigator.locks?navigator.locks.request("wre-session-refresh",refresh):refresh())
+   .catch(()=>false).finally(()=>{sessionRefresh=null;});
+ }
+ return sessionRefresh;
+}
+async function api(path,method="GET",body){
+ const options={method,headers:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body)};
+ let response=await fetch(path,options);
+ if(response.status===401&&await restoreSession())response=await fetch(path,options);
+ const result=await response.json();
+ if(!response.ok)throw Error(result.error||"Request failed.");
+ return result;
+}
 function banner(message,error=false){$("message").innerHTML=message?'<div class="alert '+(error?"error":"")+'">'+esc(message)+(message.includes("Sign in")?' <a href="/api/session" target="_top">Sign in</a>':"")+"</div>":"";}
 function current(){return rows.find(p=>p.id===selected)}
 function select(id,dest="Deal analyzer"){const p=rows.find(p=>p.id===id);if(!p)return;selected=id;draft=structuredClone(p.data);nav(dest)}
