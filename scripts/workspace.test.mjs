@@ -2,9 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
-import {buyerFit,dealBlockers,empty,parseBuyerCsv} from "../lib/deals.js";
+import {buyerFit,dealBlockers,empty,parseBuyerCsv,followUpQueue,businessDay,isDateOnly,upfrontExposure} from "../lib/deals.js";
 import {extractLeads,normalizeFilters} from "../api/fixer-search.js";
 import workspace from "../api/workspace.js";
+import {validDeal} from "../lib/validation.js";
 
 const address="123 Example St, Toledo, OH 43604";
 const deal={...empty,asking:65000,listingPropertyType:"single_family",listingRepairSeverity:"standard"};
@@ -96,4 +97,34 @@ test("CSV import preserves leading-zero ZIPs and treats new buyers as unqualifie
  assert.equal(buyer.notes,'Said "call later"');
  assert.throws(()=>parseBuyerCsv('name,zips\nBuyer,123'));
  assert.throws(()=>parseBuyerCsv('name\n"Unclosed'));
+});
+
+test("daily follow-up queue uses Pacific dates and hides closed deals and opt-outs",()=>{
+ assert.equal(businessDay(new Date("2026-12-10T06:00:00Z")),"2026-12-09");
+ assert.equal(isDateOnly("2026-02-30"),false);
+ const rows=[
+  {id:"1",address:"Example One",data:{...empty,deadline:"2026-12-09",seller:{...empty.seller,followUp:"2026-12-08",doNotContact:true},buyers:[{name:"Buyer A",followUp:"2026-12-08",status:"Passed"}]}},
+  {id:"2",address:"Example Two",data:{...empty,stage:"Closed",deadline:"2026-12-07"}},
+  {id:"3",address:"Example Three",data:{...empty,seller:{...empty.seller,followUp:"2026-12-08"}}}
+ ];
+ const matches=followUpQueue(rows,[{id:"b",name:"Directory",status:"ready",followUp:"2026-12-09"}],"2026-12-09");
+ assert.deepEqual(matches.map(item=>item.id),["3","b","1"]);
+ assert.equal(matches.filter(item=>item.overdue).length,1);
+ assert.ok(matches.some(item=>item.destination==="Buyers"));
+});
+
+test("contact history is optional for old deals and validates new records",()=>{
+ assert.equal(validDeal(empty),true);
+ const entry={date:"2026-12-09",party:"Seller",channel:"Phone",outcome:"Opted out",notes:"Asked to stop"};
+ const d={...empty,seller:{...empty.seller,doNotContact:true,followUp:""},contactHistory:[entry]};
+ assert.equal(validDeal(d),true);
+ assert.equal(validDeal({...d,contactHistory:[{...entry,date:"2026-13-09"}]}),false);
+ assert.equal(validDeal({...d,contactHistory:[{...entry,outcome:"Someone guessed"}]}),false);
+});
+
+test("cash at risk leaves missing costs unknown and accepts confirmed zero",()=>{
+ assert.equal(upfrontExposure({earnestAtRisk:500,inspection:250,other:null}),null);
+ assert.equal(upfrontExposure({earnestAtRisk:500,inspection:250,other:0}),750);
+ assert.equal(validDeal({...empty,upfrontRisk:{earnestAtRisk:500,inspection:null,other:0}}),true);
+ assert.equal(validDeal({...empty,upfrontRisk:{earnestAtRisk:-1,inspection:0,other:0}}),false);
 });
