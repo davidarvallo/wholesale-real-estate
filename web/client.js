@@ -55,8 +55,7 @@ function render(){
   h=heading(page,p?esc(p.address):"Choose a property to begin.")+(p&&draft?picker():promptEmpty());
   if(p&&draft&&c&&page==="Deal analyzer"){
    h+='<div class="stats" id="stats">'+calcStats(c)+'</div>';
-   h+='<div id="deal-snapshot">'+dealSnapshot(draft)+'</div>';
-   h+=card("AI deal briefing",'<p class="muted">Saved automatically for this property. Generate again only when evidence changes. No messages or offers are sent.</p><button class="primary" data-act="ai" '+(!draft.provider?"disabled":"")+'>'+(draft.aiBriefing?"Refresh AI briefing":"Generate AI briefing")+'</button>'+(draft.aiBriefing?'<p class="muted">Generated '+esc(draft.aiBriefing.generatedAt)+'</p><pre class="document">'+esc(draft.aiBriefing.summary)+'</pre>':""));
+   h+='<div id="deal-snapshot">'+dealSnapshot(draft)+'</div>'+briefingCard(draft);
    h+=screeningCard(draft);
    h+=card("Property intelligence",'<button class="secondary" data-act="research" '+(!provider.rentcast?"disabled":"")+'>Retrieve live research</button><p class="muted">'+(draft.provider?'Data retrieved '+esc(draft.provider.fetchedAt):"No provider evidence stored. Connect RentCast or enter verified evidence manually.")+'</p>'+(draft.provider?'<details><summary>Raw provider data and comparable listings</summary><pre>'+esc(JSON.stringify(draft.provider,null,2))+'</pre></details><p class="muted">Provider market estimate must be reviewed before entering ARV.</p>':""));
    h+='<div class="dashboard-grid equal">'+card("Valuation & renovation",'<div class="grid2">'+field("Asking price","asking",draft.asking,"number")+field("Subject square feet","sqft",draft.sqft,"number")+field("ARV (blank to use comps)","arv",draft.arv,"number")+field("Estimated repairs","repairs",draft.repairs,"number")+'</div>'+field("ARV evidence","arvSource",draft.arvSource)+field("Repair evidence","repairSource",draft.repairSource))+card("Offer economics",'<div class="grid2">'+[["Buyer closing costs","closingCosts"],["Holding costs","holdingCosts"],["Resale costs","resaleCosts"],["Investor profit target","investorProfit"],["Assignment fee","fee"],["Opening discount (%)","openingDiscount"]].map(([l,k])=>field(l,k,draft[k],"number")).join("")+'</div><div class="result"><span>Spread at asking price</span><strong id="spread">'+money(c.spread)+'</strong></div>')+'</div>';
@@ -74,10 +73,21 @@ function render(){
 }
 
 // Screening scenarios, deliberately not verified ARV or repair quotes.
+function briefingCard(d){
+ const briefing=d.aiBriefing;
+ const groups=[["evidence","Property evidence"],["valuation","Value and offer analysis"],["risks","Risks and missing evidence"],["checklist","Due diligence"],["negotiation","Negotiation preparation"]];
+ const content=briefing?.sections?'<p>'+esc(briefing.summary)+'</p><div class="grid2">'+groups.map(([key,title])=>{
+  const items=briefing.sections[key];
+  return Array.isArray(items)&&items.length?'<div><h3>'+title+'</h3><ul>'+items.map(item=>'<li>'+esc(item)+'</li>').join("")+'</ul></div>':"";
+ }).join("")+'</div>':'<pre class="document">'+esc(briefing?.summary||"")+'</pre>';
+ const next=briefing?.nextAction?'<p><strong>Suggested next action</strong> '+esc(briefing.nextAction)+'</p>':"";
+ const land=isManufactured(d)?'<label class="field"><span>Verified land status</span><select data-key="landStatus">'+[["","Unknown"],["owned","Land included"],["leased","Leased lot / home only"]].map(([value,label])=>'<option value="'+value+'" '+((d.landStatus||"")===value?"selected":"")+'>'+label+'</option>').join("")+'</select></label><p class="muted">Verify against the listing or title documents. Use a manual ARV supported by closed manufactured-home sales with matching land status. Provider scenarios are disabled for manufactured homes.</p><button class="secondary" data-act="save">Save land status</button>':"";
+ return card("AI research and next steps",'<button class="primary" data-act="ai" '+(!d.provider?"disabled":"")+'>'+(briefing?"Refresh AI briefing":"Generate AI briefing")+'</button>'+land+(briefing?'<p class="muted">Saved for this property · '+esc(briefing.generatedAt)+'</p>'+next+content:'<p class="muted">Generate the briefing to save property evidence, valuation notes, risks and next steps here.</p>'));
+}
 function dealSnapshot(d){
  const r=Array.isArray(d.provider?.record)?d.provider.record[0]:d.provider?.record,v=d.provider?.valuation,s=screening(d);
  const valid=n=>typeof n==="number"&&Number.isFinite(n)&&n>0;
- const asking=valid(d.asking)?d.asking:null, market=valid(v?.price)?v.price:null, gap=asking!==null&&market!==null?asking-market:null;
+ const asking=valid(d.asking)?d.asking:null, market=valid(v?.price)?v.price:null, gap=!isManufactured(d)&&asking!==null&&market!==null?asking-market:null;
  const moderate=s.scenarios.find(x=>x.label==="Moderate");
  const fee=typeof d.fee==="number"&&Number.isFinite(d.fee)&&d.fee>=0?d.fee:null;
  const max=moderate&&fee!==null?Math.max(0,moderate.ceiling-fee):null;
@@ -92,6 +102,7 @@ function screening(d){
  const positive=n=>typeof n==="number"&&Number.isFinite(n)&&n>0;
  const value=positive(v?.price)?v.price:null, sqft=positive(d.sqft)?d.sqft:positive(r?.squareFootage)?r.squareFootage:null;
  const type=String(r?.propertyType||"Unknown"), residential=/^(single family|townhouse|condo|manufactured)$/i.test(type);
+ if(isManufactured(d))return {value,type,scenarios:[],reason:"Manufactured home. Verify land status and use matching closed sales before estimating ARV or an offer."};
  if(!value||!sqft||!residential)return {value,type,scenarios:[],reason:"Comparable valuation, size or supported residential type missing. Land, multifamily and commercial require separate underwriting."};
  const low=positive(v.priceRangeLow)?Math.min(v.priceRangeLow,value):value*.9;
  const high=positive(v.priceRangeHigh)?Math.max(v.priceRangeHigh,value):value*1.1;
@@ -128,7 +139,7 @@ document.addEventListener("click",e=>{
  if(b.dataset.nav){nav(b.dataset.nav);return}if(b.dataset.select){select(b.dataset.select);return}if(b.dataset.import!==undefined){const l=listings[Number(b.dataset.import)];run(()=>add(l.formattedAddress,"",l.price??null,l.signals||[]));return}
  if(b.dataset.dailyLead!==undefined){const lead=dailyRun?.listings?.[Number(b.dataset.dailyLead)];if(lead)run(()=>add(lead.formattedAddress,"",lead.price??null,lead.signals));return}
  if(b.dataset.compRemove!==undefined){draft.comps.splice(Number(b.dataset.compRemove),1);render();return}if(b.dataset.buyerRemove!==undefined){draft.buyers.splice(Number(b.dataset.buyerRemove),1);render();return}
- if(b.dataset.act==="ai")run(async()=>{const p=current();if(!p)return;const id=p.id;banner("Generating AI briefing…");const a=await api("/api/analysis","POST",{id});if(selected!==id)return; if(current().revision!==a.revision)throw Error("Property changed; generate again.");draft.aiBriefing=a;await save();banner("AI briefing saved.");});if(b.dataset.act==="save")run(()=>save());if(b.dataset.act==="research")run(()=>collect());if(b.dataset.act==="download"&&ready()){const a=document.createElement("a");const url=URL.createObjectURL(new Blob([documentText()],{type:"text/plain"}));a.href=url;a.download="offer-worksheet.txt";a.click();URL.revokeObjectURL(url)}
+ if(b.dataset.act==="ai")run(async()=>{const p=current();if(!p)return;const id=p.id;if(JSON.stringify(draft)!==JSON.stringify(p.data))await save();if(selected!==id)return;banner("Generating AI briefing…");const a=await api("/api/analysis","POST",{id});if(selected!==id)return; if(current().revision!==a.revision)throw Error("Property changed; generate again.");draft.aiBriefing=a;await save();banner("AI briefing saved.");});if(b.dataset.act==="save")run(()=>save());if(b.dataset.act==="research")run(()=>collect());if(b.dataset.act==="download"&&ready()){const a=document.createElement("a");const url=URL.createObjectURL(new Blob([documentText()],{type:"text/plain"}));a.href=url;a.download="offer-worksheet.txt";a.click();URL.revokeObjectURL(url)}
 });
 document.addEventListener("input",e=>{
  const el=e.target,k=el.dataset.key;if(!draft||!k||k.startsWith("comp-")||k.startsWith("buyer-")||["city","state"].includes(k))return;
