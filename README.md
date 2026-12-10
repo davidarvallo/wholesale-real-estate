@@ -15,3 +15,7 @@ Node 22, no third-party npm dependencies. Run `npm test` and `npm run build`. Te
 
 ## Scope
 Includes deal intake, comps, ARV and repair worksheet, offer calculator, buyer/seller records, pipeline, review-only offer worksheet, optional RentCast lookup and listing search. AI agents, automated seller/buyer discovery, outreach, legally reviewed state-specific contracts and scheduled workflows are future milestones. See docs/PRODUCT-SPECIFICATION.md. The original ChatGPT-hosted version's data is not automatically migrated.
+
+## Credential-free preview on `overnight-work`
+
+Run `npm run build`, then `node scripts/demo.mjs`. Open `http://127.0.0.1:4173` on the same computer as the hosted checkout. The demo binds to loopback, uses fictional data, and resets when the process stops. Use Ohio → Toledo or ZIP `43604` in Discover to see the sample fixer. You can also add a second fictional address and try saving a note, logging a contact, or editing the workspace. The demo uses no provider keys and makes no provider requests. It checks the workflow with simulated routes; it does not test production sign-in or provider connectivity.
