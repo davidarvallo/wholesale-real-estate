@@ -1,4 +1,5 @@
 import {json,protect,sb} from "../lib/backend.js";
+import {normalizeOwnerScan,ownerScanParams,rankOwnerRecords} from "../lib/distress.js";
 const cap=()=>Math.min(1000,Math.max(1,Math.floor(Number(process.env.RENTCAST_MONTHLY_REQUEST_LIMIT)||50)));
 // Listing text is evidence of what was advertised. Physical condition still needs inspection.
 const repairPattern = /\b(?:fixer[\s-]+upper|handyman special|full (?:gut |interior )?(?:rehab|renovation)(?: (?:needed|required))?|needs? (?:a |an )?(?:(?:full|complete|extensive|substantial|significant|major|structural) (?:repairs?|renovation|rehab|work)|(?:new roof|foundation repair))|(?:major|structural|foundation) repairs? (?:required|needed)|deferred maintenance|fire[\s-]+damage(?:d)?|water[\s-]+damage(?:d)?|boarded[\s-]+up|uninhabitable|condemned)\b/i;
@@ -31,19 +32,24 @@ export function screenListing(l, minimumDays=60){
  const reduction=original&&typeof l.price==="number"&&l.price>0&&original>l.price?original-l.price:0;
  if(reduction)signals.push("Recorded price reduction: $"+reduction.toLocaleString("en-US"));
  const description=[l.description,l.publicRemarks,l.remarks].filter(v=>typeof v==="string").join(" ");
+ // RentCast sale listings carry no description text, so condition evidence is only used
+ // when a description is present. Distressed listing types and stale, reduced listings
+ // qualify on their own.
+ if(readyPattern.test(description))return null;
  const conditionSignal=conditionEvidence(description);
- if(!conditionSignal||readyPattern.test(description))return null;
- signals.unshift("Condition evidence: "+conditionSignal);
+ if(conditionSignal)signals.unshift("Condition evidence: "+conditionSignal);
  const type=String(l.listingType||"").toLowerCase();
  const special=["foreclosure","short sale"].includes(type);
  if(special)signals.push("Provider listing type: "+l.listingType);
+ const stale=days!==null&&days>=minimumDays;
+ if(!conditionSignal&&!special&&!(stale&&reduction))return null;
  const estate=description.match(/\b(?:probate sale|estate sale|inherited property|estate of (?:the )?deceased)\b/i);
  if(estate)signals.push("Listing mentions: "+estate[0]);
  const other=description.match(/\b(?:vacant property|vacant home|bank[ -]owned|reo property|cash buyers only|uninhabitable|sold as[ -]is|seller financing available)\b/i);
  if(other)signals.push("Listing mentions: "+other[0]);
  const relisted=Object.values(l.history||{}).some(h=>h?.event==="Sale Listing"&&h.removedDate&&l.listedDate&&Date.parse(h.removedDate)<Date.parse(l.listedDate));
  if(relisted)signals.push("Prior listing episode recorded");
- return {...l,signals,conditionSignal,screenScore:(reduction?2:0)+(special?2:0)+(estate?2:0)+(other?1:0)+(relisted?1:0)+(days!==null&&days>=minimumDays?1:0)};
+ return {...l,signals,conditionSignal,screenScore:(conditionSignal?2:0)+(reduction?2:0)+(special?2:0)+(estate?2:0)+(other?1:0)+(relisted?1:0)+(days!==null&&days>=minimumDays?1:0)};
 }
 const states = "AK AL AR AZ CA CO CT DE FL GA HI IA ID IL IN KS KY LA MA MD ME MI MN MO MS MT NC ND NE NH NJ NM NV NY OH OK OR PA RI SC SD TN TX UT VA VT WA WI WV WY".split(" ");
 
@@ -64,7 +70,7 @@ export default {fetch(req){return protect(req,async({c,access})=>{
  if(req.method!=="POST")return json({error:"Method not allowed."},405);
  if(!key)return json({error:"Connect RentCast before requesting live data."},503);
  const b=await req.json();
- if(["discover","daily-discovery"].includes(b.kind)&&process.env.RENTCAST_DISCOVERY_ENABLED!=="true"){
+ if(b.kind==="daily-discovery"&&process.env.RENTCAST_DISCOVERY_ENABLED!=="true"){
   return json({status:"paused",scanned:0,listings:[]});
  }
  async function lookup(path,params,alreadyReserved=false){
@@ -88,7 +94,7 @@ export default {fetch(req){return protect(req,async({c,access})=>{
   if (claim === "already_started") {
    const [run] = await sb(c, path + "&select=result", access);
    const saved=run?.result;
-   if(saved?.status==="ready")return json({...saved,listings:(saved.listings||[]).filter(lead=>typeof lead.conditionSignal==="string"&&lead.conditionSignal)});
+   if(saved?.status==="ready")return json({...saved,listings:(saved.listings||[]).filter(lead=>Array.isArray(lead.signals)&&lead.signals.length)});
    return json(saved || {status: "pending", state, day});
   }
   if (claim !== "claimed") return json({status: claim, state, day});
@@ -105,6 +111,14 @@ export default {fetch(req){return protect(req,async({c,access})=>{
   return json(result);
  }
  if(b.kind==="discover"&&typeof b.city==="string"&&/^[A-Z]{2}$/.test(b.state)){const raw=await lookup("listings/sale",{city:b.city.slice(0,100),state:b.state,status:"Active",limit:"100"});if(!Array.isArray(raw))throw Error("Unexpected listing response.");const minimumDays=[30,60,90,120].includes(b.minimumDays)?b.minimumDays:60;return json({fetchedAt,scanned:raw.length,listings:rankedListings(raw,minimumDays)});}
+ if(b.kind==="owner-scan"){
+  const q=normalizeOwnerScan(b);
+  const params=ownerScanParams(q);
+  if(!params)return json({error:"Enter a city and state, or a 5-digit ZIP code."},400);
+  const raw=await lookup("properties",params);
+  if(!Array.isArray(raw))throw Error("Unexpected property record response.");
+  return json({fetchedAt,scanned:raw.length,query:q,leads:rankOwnerRecords(raw,q)});
+ }
  if(b.kind==="property"&&typeof b.address==="string"&&b.address.trim().length>=8&&b.address.length<=500){
  const record=await lookup("properties",{address:b.address});let valuation=null,warning="";
  try{valuation=await lookup("avm/value",{address:b.address})}catch(e){warning=e.message}

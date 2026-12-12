@@ -1,5 +1,5 @@
-const pages=["Overview","Properties","Discover","Deal analyzer","People","Buyers","Pipeline","Documents","Learning","Settings"];
-const symbols=["▦","⌂","⌕","▤","♙","♧","▥","▧","◎","⚙"];
+const pages=["Overview","Properties","Discover","Deal analyzer","Calculators","People","Buyers","Pipeline","Documents","Learning","Settings"];
+const symbols=["▦","⌂","⌕","▤","∑","♙","♧","▥","▧","◎","⚙"];
 let usage=null;
 let workspace=null,workspaceError="",showPassed=false,reviewLead=null,editingBuyer=null,buyerImport=[];
 let rows=[],selected=null,draft=null,page="Overview",provider={rentcast:false,monthlyLimit:50},searchCity="",searchState="",marketState="",marketArea="",marketStatus="",marketOptions=null,searched=false,webLeads=[],webSearchStatus="",searchFilters={propertyType:"single_family",landStatus:"included",excludeMajor:true,repairs:[],zip:""},busy=false;
@@ -44,7 +44,7 @@ function listingLink(address, direct, mlsNumber) {
  return '<a href="'+esc(href)+'" target="_blank" rel="noopener noreferrer">'+(url?"Open listing":"Find listing by address")+'</a>';
 }
 function discoveryCard(){
- return card("Find a fixer",'<p>Search public listings and county records before spending a property research request.</p><button class="secondary" data-nav="Discover">Open fixer search</button>');
+ return card("Find distressed deals",'<p>Scan off-market owners (absentee, long-time, estates, bank-owned) or search advertised fixers.</p><button class="secondary" data-nav="Discover">Open deal finder</button>');
 }
 const marketStates="AL:01:Alabama|AK:02:Alaska|AZ:04:Arizona|AR:05:Arkansas|CA:06:California|CO:08:Colorado|CT:09:Connecticut|DE:10:Delaware|DC:11:District of Columbia|FL:12:Florida|GA:13:Georgia|HI:15:Hawaii|ID:16:Idaho|IL:17:Illinois|IN:18:Indiana|IA:19:Iowa|KS:20:Kansas|KY:21:Kentucky|LA:22:Louisiana|ME:23:Maine|MD:24:Maryland|MA:25:Massachusetts|MI:26:Michigan|MN:27:Minnesota|MS:28:Mississippi|MO:29:Missouri|MT:30:Montana|NE:31:Nebraska|NV:32:Nevada|NH:33:New Hampshire|NJ:34:New Jersey|NM:35:New Mexico|NY:36:New York|NC:37:North Carolina|ND:38:North Dakota|OH:39:Ohio|OK:40:Oklahoma|OR:41:Oregon|PA:42:Pennsylvania|RI:44:Rhode Island|SC:45:South Carolina|SD:46:South Dakota|TN:47:Tennessee|TX:48:Texas|UT:49:Utah|VT:50:Vermont|VA:51:Virginia|WA:53:Washington|WV:54:West Virginia|WI:55:Wisconsin|WY:56:Wyoming".split("|").map(row=>row.split(":"));
 const marketCache=new Map();
@@ -149,6 +149,111 @@ function card(title,content){return '<section class="card"><h2>'+title+'</h2>'+c
 function intake(){return '<form id="intake" class="intake"><div class="input-wrap"><input aria-label="Full property address" name="address" placeholder="Street address, city, state, ZIP" required minlength="8"></div><div class="input-wrap source"><input aria-label="Optional listing URL" name="url" placeholder="Listing URL (optional)"></div><button class="primary">＋ Add property</button></form>'}
 function picker(){return '<div class="property-picker"><label>Selected property</label><select id="picker">'+rows.map(p=>'<option value="'+p.id+'" '+(p.id===selected?'selected':'')+'>'+esc(p.address)+'</option>').join("")+'</select><button class="primary" data-act="save">Save changes</button></div>'}
 function promptEmpty(){return card("Add your first property",'<p class="muted">Submit a property address to build your initial deal.</p><button class="primary" data-nav="Properties">Add property</button>')}
+// ---- Off-market owner scan (RentCast property records) ----
+const scanTypeLabels={"Single Family":"Single family","Multi-Family":"2-4 units","Townhouse":"Townhouse","Condo":"Condo","Manufactured":"Manufactured","Any":"Any residential"};
+let ownerScan={state:"CA",city:"",zip:"",propertyType:"Single Family",yearsOwned:15,maxYearBuilt:null,absenteeOnly:false},ownerLeads=[],ownerStatus="",listingLeads=[],listingStatus="";
+function ownerScanValues(form){
+ const v=new FormData(form),year=num(String(v.get("maxYearBuilt")||""));
+ return {state:String(v.get("state")||""),city:String(v.get("city")||"").trim(),zip:String(v.get("zip")||"").trim(),propertyType:String(v.get("propertyType")||"Single Family"),
+  yearsOwned:Number(v.get("yearsOwned")),maxYearBuilt:Number.isInteger(year)?year:null,absenteeOnly:v.has("absenteeOnly")};
+}
+function ownerScanCard(){
+ const s=ownerScan;
+ const states=marketStates.map(([code,,name])=>'<option value="'+code+'" '+(s.state===code?"selected":"")+'>'+name+'</option>').join("");
+ const types=Object.entries(scanTypeLabels).map(([value,label])=>'<option value="'+esc(value)+'" '+(s.propertyType===value?"selected":"")+'>'+label+'</option>').join("");
+ const years=[[0,"Any length"],[5,"5+ years"],[10,"10+ years"],[15,"15+ years"],[20,"20+ years"],[25,"25+ years"],[30,"30+ years"]].map(([value,label])=>'<option value="'+value+'" '+(s.yearsOwned===value?"selected":"")+'>'+label+'</option>').join("");
+ return card("Off-market owner scan",'<p>Scans county property records for owners who are more likely to sell at a discount: absentee and out-of-state owners, long-time owners with likely high equity, estates and heirs, trusts, bank-owned homes and older houses. These homes are usually <strong>not listed for sale</strong>.</p>'+
+ '<form id="owner-scan"><div class="grid3"><label class="field"><span>State</span><select name="state">'+states+'</select></label>'+
+ '<label class="field"><span>City</span><input name="city" value="'+esc(s.city)+'" maxlength="100" placeholder="e.g. San Bernardino"></label>'+
+ '<label class="field"><span>or ZIP code</span><input name="zip" value="'+esc(s.zip)+'" inputmode="numeric" maxlength="5" pattern="[0-9]{5}"></label>'+
+ '<label class="field"><span>Property type</span><select name="propertyType">'+types+'</select></label>'+
+ '<label class="field"><span>Owned at least</span><select name="yearsOwned">'+years+'</select></label>'+
+ '<label class="field"><span>Built in or before (optional)</span><input name="maxYearBuilt" type="number" min="1800" max="2100" value="'+esc(s.maxYearBuilt??"")+'" placeholder="e.g. 1980"></label></div>'+
+ '<label class="check"><input type="checkbox" name="absenteeOnly" '+(s.absenteeOnly?"checked":"")+'> Absentee owners only (owner does not live there)</label>'+
+ '<div><button class="primary" name="mode" value="owners" '+(!provider.rentcast?"disabled":"")+'>Scan owners (1 RentCast request)</button> <button class="secondary" name="mode" value="listings" '+(!provider.rentcast?"disabled":"")+'>Scan foreclosure, short-sale and stale listings (1 request)</button></div></form>'+
+ '<p class="muted">A ZIP code scan beats a whole city for big cities. Each scan reads up to 500 records and shows the strongest matches. These are signals to verify, not proof the owner will sell. RentCast has no vacancy, tax-default or pre-foreclosure data. Mailing addresses are public record and fit direct mail. Calling or texting owners needs Do-Not-Call and TCPA compliance first.</p>'+
+ (provider.rentcast?"":'<p><strong>Connect RentCast in Settings to scan.</strong></p>'));
+}
+function ownerLeadRow(lead,index){
+ const saved=rows.find(row=>propertyKey(row.address)===propertyKey(lead.address));
+ const facts=[lead.propertyType,lead.bedrooms?lead.bedrooms+" bd":"",lead.bathrooms?lead.bathrooms+" ba":"",lead.squareFootage?lead.squareFootage.toLocaleString("en-US")+" sqft":"",lead.yearBuilt?"built "+lead.yearBuilt:""].filter(Boolean).join(" · ");
+ const sale=lead.lastSaleDate?"Last sold "+lead.lastSaleDate+(lead.lastSalePrice?" for "+money(lead.lastSalePrice):""):"No sale date on record";
+ const owner=lead.ownerNames.length?esc(lead.ownerNames.join(", "))+(lead.mailingAddress?' · mails to '+esc(lead.mailingAddress):""):"Owner not on record";
+ return '<div class="deal-row"><div><strong>'+esc(lead.address)+'</strong> <span class="badge">Score '+esc(lead.score)+'</span><small>'+esc(facts)+'</small><small>'+esc(sale)+(lead.assessedValue?' · assessed '+money(lead.assessedValue):"")+'</small>'+
+ '<small><strong>Signals:</strong> '+esc(lead.signals.join(" · "))+'</small><small><strong>Owner:</strong> '+owner+'</small></div>'+
+ (saved?'<button class="secondary" data-select="'+esc(saved.id)+'">Open deal</button>':'<button class="secondary" data-owner-lead="'+index+'">Save lead</button>')+'</div>';
+}
+function listingLeadRow(l,index){
+ const saved=rows.find(row=>propertyKey(row.address)===propertyKey(l.formattedAddress));
+ return '<div class="deal-row"><div><strong>'+esc(l.formattedAddress)+'</strong><small>'+money(l.price)+(l.daysOnMarket!=null?' · '+esc(l.daysOnMarket)+' days on market':"")+(l.listingType?' · '+esc(l.listingType):"")+'</small><small><strong>Signals:</strong> '+esc((l.signals||[]).join(" · "))+'</small><small>'+listingLink(l.formattedAddress,l.listingUrl||l.sourceUrl,l.mlsNumber)+'</small></div>'+
+ (saved?'<button class="secondary" data-select="'+esc(saved.id)+'">Open deal</button>':'<button class="secondary" data-listing-lead="'+index+'">Save lead</button>')+'</div>';
+}
+function ownerResults(){
+ let h="";
+ if(ownerStatus||ownerLeads.length)h+=card("Off-market owner leads",'<p class="muted">'+esc(ownerStatus)+'</p>'+ownerLeads.map(ownerLeadRow).join(""));
+ if(listingStatus||listingLeads.length)h+=card("Distressed listings",'<p class="muted">'+esc(listingStatus)+'</p>'+listingLeads.map(listingLeadRow).join(""));
+ return h;
+}
+async function saveScannedLead({address,sourceUrl="",asking=null,signals=[],sellerName="",sellerNotes="",note="",sqft=null,propertyType=""}){
+ const p=await api("/api/properties","POST",{address,sourceUrl:safeListingUrl(sourceUrl),asking});
+ rows=[p,...rows.filter(x=>x.id!==p.id)];
+ select(p.id);
+ draft.discoverySignals=signals.slice(0,10);
+ if(sellerName&&!draft.seller.name)draft.seller.name=sellerName.slice(0,500);
+ if(sellerNotes&&!draft.seller.notes.includes(sellerNotes))draft.seller.notes=[draft.seller.notes,sellerNotes].filter(Boolean).join("\n").slice(0,10000);
+ if(note&&!draft.notes.includes(note))draft.notes=[draft.notes,note].filter(Boolean).join("\n").slice(0,10000);
+ if(!draft.sqft&&Number.isInteger(sqft))draft.sqft=sqft;
+ if(propertyType)draft.listingPropertyType=propertyType;
+ await save();
+ banner("Lead saved. Research it here to get a value estimate.");
+}
+
+// ---- Repair estimate and 70% rule ----
+const rehabLevels=[["cosmetic","Cosmetic (paint, flooring, fixtures)",25],["moderate","Moderate (kitchen, baths, some systems)",50],["heavy","Heavy (roof, HVAC, electrical, plumbing)",85],["gut","Full gut / structural",125]];
+function seventyRule(arv,repairs,fee,pct=70){
+ if(!Number.isFinite(arv)||arv<=0||!Number.isFinite(repairs)||repairs<0)return null;
+ const investor=Math.round(arv*pct/100-repairs);
+ return {investor,seller:Number.isFinite(fee)?investor-fee:investor};
+}
+function repairEstimator(d){
+ const sqft=d.sqft>0?d.sqft:null;
+ const options=rehabLevels.map(([key,label,rate])=>'<option value="'+key+'" '+(d.rehabLevel===key?"selected":"")+'>'+esc(label)+' · $'+rate+'/sqft'+(sqft?' ≈ '+money(sqft*rate):"")+'</option>').join("");
+ const arv=evaluate(d).arv??(d.provider?.valuation?.price||null);
+ const rule=seventyRule(arv,d.repairs,d.fee);
+ return '<div class="grid2"><label class="field"><span>Repair estimate level</span><select id="rehab-level">'+options+'</select></label><div><button class="secondary" type="button" data-act="estimate-repairs" '+(sqft?"":"disabled")+'>Use this repair estimate</button><small>'+(sqft?"Rough estimate only. Get a contractor walkthrough before you offer.":"Enter subject square feet first.")+'</small></div></div>'+
+ '<div class="result"><span>70% rule: most an investor pays (ARV × 70% − repairs)'+(d.arv===null&&arv?' · using provider estimate as ARV':'')+'</span><strong>'+money(rule?.investor)+'</strong></div><div class="result"><span>Your max offer to the seller (after your fee)</span><strong>'+money(rule?.seller)+'</strong></div>';
+}
+
+// ---- Calculator suite ----
+let calc={arv:300000,repairs:40000,pct:70,fee:10000,contract:150000,assign:165000,wholesaleCosts:1500,price:200000,down:20,rate:7,years:30,rent:2200,taxes:2400,insurance:1200,vacancy:5,maintenance:8,management:8,hoa:0,purchase:180000,rehab:45000,resale:300000,months:5,monthly:1500,buyClosing:2,sellClosing:8};
+function calcResults(){
+ const c=calc,n=v=>Number.isFinite(v)?v:0;
+ const mao=n(c.arv)*n(c.pct)/100-n(c.repairs);
+ const loan=n(c.price)*(1-n(c.down)/100),r=n(c.rate)/1200,months=n(c.years)*12;
+ const pi=months?(r?loan*r/(1-Math.pow(1+r,-months)):loan/months):0;
+ const opex=n(c.taxes)/12+n(c.insurance)/12+n(c.hoa)+n(c.rent)*(n(c.vacancy)+n(c.maintenance)+n(c.management))/100;
+ const cashFlow=n(c.rent)-opex-pi,noi=(n(c.rent)-opex)*12,cashIn=n(c.price)*n(c.down)/100;
+ const flipCost=n(c.purchase)*(1+n(c.buyClosing)/100)+n(c.rehab)+n(c.months)*n(c.monthly)+n(c.resale)*n(c.sellClosing)/100;
+ const flipProfit=n(c.resale)-flipCost,flipCash=n(c.purchase)*(1+n(c.buyClosing)/100)+n(c.rehab)+n(c.months)*n(c.monthly);
+ const out=(label,value)=>'<div class="result"><span>'+esc(label)+'</span><strong>'+esc(value)+'</strong></div>';
+ const pct=v=>Number.isFinite(v)?v.toFixed(1)+"%":"—";
+ return {
+  offer:out("Most an investor pays",money(Math.round(mao)))+out("Your max offer to the seller",money(Math.round(mao-n(c.fee)))),
+  wholesale:out("Your profit",money(Math.round(n(c.assign)-n(c.contract)-n(c.wholesaleCosts))))+out("Spread as % of contract",pct(n(c.contract)?(n(c.assign)-n(c.contract))/n(c.contract)*100:NaN)),
+  rental:out("Mortgage payment (P&I)",money(Math.round(pi)))+out("Monthly cash flow",money(Math.round(cashFlow)))+out("Cap rate",pct(n(c.price)?noi/n(c.price)*100:NaN))+out("Cash-on-cash return",pct(cashIn?(cashFlow*12)/cashIn*100:NaN)),
+  flip:out("Total cost",money(Math.round(flipCost)))+out("Profit",money(Math.round(flipProfit)))+out("Return on cash",pct(flipCash?flipProfit/flipCash*100:NaN))
+ };
+}
+function calculatorPage(){
+ const f=(key,label)=>'<label class="field"><span>'+esc(label)+'</span><input type="number" step="any" min="0" data-calc="'+key+'" value="'+esc(calc[key])+'"></label>';
+ const r=calcResults();
+ const box=(id,title,fields,note)=>card(title,'<div class="grid2">'+fields.map(([k,l])=>f(k,l)).join("")+'</div><div id="calc-'+id+'">'+r[id]+'</div><p class="muted">'+note+'</p>');
+ return heading("Calculators","Quick numbers for any deal. Nothing here is saved.")+'<div class="grid2">'+
+  box("offer","Max offer (70% rule)",[["arv","After-repair value (ARV)"],["repairs","Repair estimate"],["pct","Investor rule (%)"],["fee","Your assignment fee"]],"Most flippers pay no more than 70% of ARV minus repairs. In expensive California markets some buyers go to 75–80%.")+
+  box("wholesale","Wholesale assignment profit",[["contract","Your contract price with the seller"],["assign","Price the investor pays"],["wholesaleCosts","Your costs (marketing, EMD fees)"]],"Before taxes. Confirm the contract allows assignment.")+
+  box("rental","Rental cash flow",[["price","Purchase price"],["down","Down payment (%)"],["rate","Interest rate (%)"],["years","Loan term (years)"],["rent","Monthly rent"],["taxes","Property taxes per year"],["insurance","Insurance per year"],["hoa","HOA per month"],["vacancy","Vacancy (% of rent)"],["maintenance","Maintenance (% of rent)"],["management","Management (% of rent)"]],"For buy-and-hold buyers. Excludes closing costs and capital reserves.")+
+  box("flip","Fix-and-flip profit",[["purchase","Purchase price"],["rehab","Rehab cost"],["resale","Resale price (ARV)"],["months","Months held"],["monthly","Holding cost per month"],["buyClosing","Buy closing costs (%)"],["sellClosing","Selling costs incl. agents (%)"]],"Shows what your end buyer earns, so you can price the deal for them.")+'</div>';
+}
 function render(){
  $("nav").innerHTML=pages.map((p,i)=>'<button class="nav '+(p===page?"active":"")+'" data-nav="'+p+'"><span style="font-size:20px;width:22px">'+symbols[i]+'</span>'+p+'</button>').join("");
  $("crumb").textContent="Workspace / "+page;$("status").textContent=provider.rentcast?"Data connected":"Data setup needed";
@@ -160,7 +265,7 @@ function render(){
  } else if(page==="Properties"){
   h=heading("Properties","All submitted opportunities and research records.")+card("Add property",intake())+card("Saved properties",rows.length?rows.map(rowHTML).join(""):'<p class="muted">No saved properties yet.</p>');
  }else if(page==="Discover"){
-  h=heading("Fixer property discovery","Search nationwide without using property research requests.")+card("Choose a market",'<form id="discover">'+marketPicker()+field("ZIP code (optional)","filter-zip",searchFilters.zip,"text",'name="zip" inputmode="numeric" maxlength="5" pattern="[0-9]{5}"')+propertyFilters()+buyBoxControls()+'<button class="primary" name="mode" value="in-site">Find fixer leads</button> <button class="secondary" name="mode" value="public">Build free search links</button></form><p class="muted">Choose a state for a statewide search, or narrow it to a city or county. Nationwide samples multiple markets. In-site search uses the connected OpenAI account and is limited to 30 searches per UTC month. Free links remain available.</p>');
+  h=heading("Find distressed deals","Start with off-market owners in California, or any state. Then check advertised fixers.")+ownerScanCard()+ownerResults()+card("Advertised fixers (web search)",'<form id="discover">'+marketPicker()+field("ZIP code (optional)","filter-zip",searchFilters.zip,"text",'name="zip" inputmode="numeric" maxlength="5" pattern="[0-9]{5}"')+propertyFilters()+buyBoxControls()+'<button class="primary" name="mode" value="in-site">Find fixer leads</button> <button class="secondary" name="mode" value="public">Build free search links</button></form><p class="muted">Choose a state for a statewide search, or narrow it to a city or county. Nationwide samples multiple markets. In-site search uses the connected OpenAI account and is limited to 30 searches per UTC month. Free links remain available.</p>');
   h+=usageCard();
   if(searched){
    const market=[searchCity,searchState,searchFilters.zip].filter(Boolean).join(", ")||"United States";
@@ -182,6 +287,7 @@ function render(){
   }
   h+=card("Off-market research sources",'<p class="muted">Official research portals — manual access, not live feeds. Verify parcel, ownership, current sale status and authority before making an offer. Tax auctions are a separate acquisition strategy, not automatically assignable deals.</p><div class="deal-row"><div><strong>San Bernardino County</strong><small>Estate administration, tax sales and assessor records</small></div><div><a target="_blank" rel="noopener noreferrer" href="https://wp.sbcounty.gov/sheriff/divisions/public-administrator/">Estate administration</a> · <a target="_blank" rel="noopener noreferrer" href="https://www.sbcountyatc.gov/tax-collector">Tax collector</a> · <a target="_blank" rel="noopener noreferrer" href="https://arc.sbcounty.gov/public-records-request/">Assessor records</a></div></div><div class="deal-row"><div><strong>Riverside County</strong><small>Tax sale inventory and auction information</small></div><a target="_blank" rel="noopener noreferrer" href="https://countytreasurer.org/tax-collector/tax-sale-information">Tax sales</a></div><div class="deal-row"><div><strong>California</strong><small>Statewide public auction directory</small></div><a target="_blank" rel="noopener noreferrer" href="https://sco.ca.gov/ardtax_public_auction.html">Auction resources</a></div><p class="muted">Nationwide expansion: county probate notices, tax sales, code enforcement and authorized off-market feeds are not yet automated. Add an independently verified address and source URL in Properties.</p>');
  }else if(page==="Buyers")h=buyerDirectory();
+ else if(page==="Calculators")h=calculatorPage();
  else if(page==="Pipeline")h=heading("Deal pipeline","Track each opportunity from research to closing.")+'<div class="pipeline">'+stages.map(s=>'<section class="card column"><h3>'+s+' <span class="badge">'+rows.filter(x=>x.data.stage===s).length+'</span></h3>'+rows.filter(x=>x.data.stage===s).map(rowHTML).join("")+'</section>').join("")+'</div>';
  else if(page==="Deal analyzer"||page==="People"||page==="Documents"){
   h=heading(page,p?esc(p.address):"Choose a property to begin.")+(p&&draft?picker():promptEmpty());
@@ -190,7 +296,7 @@ function render(){
    h+='<div id="deal-snapshot">'+dealSnapshot(draft)+'</div>'+listingReview(p,draft)+blockerCard(draft)+upfrontCard(draft)+briefingCard(draft);
    h+=screeningCard(draft);
    h+=card("Property intelligence",'<button class="secondary" data-act="research" '+(!provider.rentcast?"disabled":"")+'>Research this property (up to 2 requests)</button><p class="muted">'+(draft.provider?'Data retrieved '+esc(draft.provider.fetchedAt):"No provider evidence stored. Connect RentCast or enter verified evidence manually.")+'</p>'+(draft.provider?'<details><summary>Raw provider data and comparable listings</summary><pre>'+esc(JSON.stringify(draft.provider,null,2))+'</pre></details><p class="muted">Provider market estimate must be reviewed before entering ARV.</p>':""));
-   h+='<div class="dashboard-grid equal">'+card("Valuation & renovation",'<div class="grid2">'+field("Asking price","asking",draft.asking,"number")+field("Subject square feet","sqft",draft.sqft,"number")+field("ARV (blank to use comps)","arv",draft.arv,"number")+field("Estimated repairs","repairs",draft.repairs,"number")+'</div>'+field("ARV evidence","arvSource",draft.arvSource)+field("Repair evidence","repairSource",draft.repairSource))+card("Offer economics",'<div class="grid2">'+[["Buyer closing costs","closingCosts"],["Holding costs","holdingCosts"],["Resale costs","resaleCosts"],["Investor profit target","investorProfit"],["Assignment fee","fee"],["Opening discount (%)","openingDiscount"]].map(([l,k])=>field(l,k,draft[k],"number")).join("")+'</div><div class="result"><span>Spread at asking price</span><strong id="spread">'+money(c.spread)+'</strong></div>')+'</div>';
+   h+='<div class="dashboard-grid equal">'+card("Valuation & renovation",'<div class="grid2">'+field("Asking price","asking",draft.asking,"number")+field("Subject square feet","sqft",draft.sqft,"number")+field("ARV (blank to use comps)","arv",draft.arv,"number")+field("Estimated repairs","repairs",draft.repairs,"number")+'</div>'+field("ARV evidence","arvSource",draft.arvSource)+field("Repair evidence","repairSource",draft.repairSource)+'<div id="repair-estimator">'+repairEstimator(draft)+'</div>')+card("Offer economics",'<div class="grid2">'+[["Buyer closing costs","closingCosts"],["Holding costs","holdingCosts"],["Resale costs","resaleCosts"],["Investor profit target","investorProfit"],["Assignment fee","fee"],["Opening discount (%)","openingDiscount"]].map(([l,k])=>field(l,k,draft[k],"number")).join("")+'</div><div class="result"><span>Spread at asking price</span><strong id="spread">'+money(c.spread)+'</strong></div>')+'</div>';
    h+=card("Comparable sales",'<p class="muted">Three sourced, renovated sold comps are required for a comp estimate. Verify condition and similarity.</p>'+draft.comps.map((x,i)=>'<div class="deal-row"><div><strong>'+esc(x.address)+'</strong><small>'+money(x.price)+' · '+x.sqft+' sqft · '+esc(x.soldDate)+' · '+esc(x.source)+'</small></div><button class="secondary" data-comp-remove="'+i+'">Remove</button></div>').join("")+'<form id="comp"><div class="grid3">'+field("Address","comp-address","","text",'name="address" required')+field("Sold price","comp-price","","number",'name="price" required min="1"')+field("Square feet","comp-sqft","","number",'name="sqft" required min="1"')+field("Sold date","comp-date","","date",'name="soldDate" required')+field("Source","comp-source","","text",'name="source" required')+'<label class="check"><input type="checkbox" name="renovated"> Renovated condition verified</label></div><button class="secondary">＋ Add comp</button></form>');
    h+=outreachCard(p,draft);
    h+=card("Next decision",'<div class="grid2"><label class="field"><span>Stage</span><select data-key="stage">'+stages.map(s=>'<option '+(s===draft.stage?'selected':'')+'>'+s+'</option>').join("")+'</select></label>'+field("Next action","nextStep",draft.nextStep)+field("Deadline","deadline",draft.deadline,"date")+'</div><label class="field"><span>Research & negotiation notes</span><textarea rows="4" data-key="notes">'+esc(draft.notes)+'</textarea></label><button class="primary" data-act="save">Save deal</button>');
@@ -446,6 +552,9 @@ document.addEventListener("click",e=>{
   if(box){box.select();if(navigator.clipboard)navigator.clipboard.writeText(box.value).then(()=>banner("Draft copied.")).catch(()=>banner("Draft selected. Use your browser’s Copy command."));}
   return;
  }
+ if(b.dataset.ownerLead!==undefined){const l=ownerLeads[Number(b.dataset.ownerLead)];if(l)run(()=>saveScannedLead({address:l.address,signals:l.signals,sellerName:l.ownerNames.join(", "),sellerNotes:l.mailingAddress?"Owner mailing address (public record): "+l.mailingAddress:"",note:"Owner scan: "+(l.lastSaleDate?"last sold "+l.lastSaleDate+(l.lastSalePrice?" for "+money(l.lastSalePrice):""):"no sale date on record")+(l.ownerOccupied===false?" · absentee owner":""),sqft:l.squareFootage,propertyType:l.propertyType}));return}
+ if(b.dataset.listingLead!==undefined){const l=listingLeads[Number(b.dataset.listingLead)];if(l)run(()=>saveScannedLead({address:l.formattedAddress,sourceUrl:l.listingUrl||l.sourceUrl||"",asking:Number.isFinite(l.price)&&l.price>0?l.price:null,signals:l.signals||[],note:"Listing scan: "+(l.signals||[]).join(" · "),sqft:Number.isInteger(l.squareFootage)?l.squareFootage:null,propertyType:l.propertyType||""}));return}
+ if(b.dataset.act==="estimate-repairs"&&draft){const level=rehabLevels.find(([key])=>key===($("rehab-level")?.value||"moderate"));if(level&&draft.sqft>0){draft.rehabLevel=level[0];draft.repairs=Math.round(draft.sqft*level[2]);draft.repairSource="Rough estimate: "+level[1]+" at $"+level[2]+"/sqft × "+draft.sqft+" sqft. Verify with a contractor walkthrough.";render();banner("Repair estimate filled in. Save the deal to keep it.");}return}
  if(b.dataset.marketRetry){void loadMarketOptions(marketState);return}
  if(b.dataset.webLead!==undefined){const lead=webLeads[Number(b.dataset.webLead)];if(lead)run(()=>add(lead.address,lead.sourceUrl,lead));return}
  if(b.dataset.buyerFrom){run(async()=>{const source=rows.find(row=>row.id===b.dataset.buyerFrom);const buyer=source?.data.buyers?.[Number(b.dataset.buyerIndex)];if(!draft||!buyer||draft.buyers.length>=100)return;draft.buyers.push({...buyer});await save();});return}
@@ -453,11 +562,12 @@ document.addEventListener("click",e=>{
  if(b.dataset.act==="ai")run(async()=>{const p=current();if(!p)return;const id=p.id;if(JSON.stringify(draft)!==JSON.stringify(p.data))await save();if(selected!==id)return;banner("Generating AI briefing…");const a=await api("/api/analysis","POST",{id});if(selected!==id)return; if(current().revision!==a.revision)throw Error("Property changed; generate again.");draft.aiBriefing=a;await save();banner("AI briefing saved.");});if(b.dataset.act==="save")run(()=>save());if(b.dataset.act==="research")run(()=>collect());if(b.dataset.act==="download"&&ready()){const a=document.createElement("a");const url=URL.createObjectURL(new Blob([documentText()],{type:"text/plain"}));a.href=url;a.download="offer-worksheet.txt";a.click();URL.revokeObjectURL(url)}
 });
 document.addEventListener("input",e=>{
+ if(e.target.dataset.calc){calc[e.target.dataset.calc]=Number(e.target.value);const r=calcResults();for(const id of Object.keys(r)){const box=$("calc-"+id);if(box)box.innerHTML=r[id];}return;}
  const el=e.target,k=el.dataset.key;if(!draft||!k||k.startsWith("comp-")||k.startsWith("buyer-")||k.startsWith("risk-")||["city","state"].includes(k))return;
  let value=el.type==="checkbox"?el.checked:el.type==="number"?num(el.value):el.value;
  if(el.type==="number"&&!["asking","arv","repairs"].includes(k))value=value??0;
  if(k.startsWith("seller."))draft.seller[k.split(".")[1]]=value;else draft[k]=value;
- if($("deal-snapshot")){$("deal-snapshot").innerHTML=dealSnapshot(draft);} if($("stats")){$("stats").innerHTML=calcStats(evaluate(draft));$("spread").textContent=money(evaluate(draft).spread)}
+ if($("deal-snapshot")){$("deal-snapshot").innerHTML=dealSnapshot(draft);} if($("stats")){$("stats").innerHTML=calcStats(evaluate(draft));$("spread").textContent=money(evaluate(draft).spread)}if($("repair-estimator")&&e.target.id!=="rehab-level"&&["sqft","arv","repairs","fee"].includes(k)){const fresh=document.createElement("div");fresh.innerHTML=repairEstimator(draft);$("repair-estimator").replaceChildren(...fresh.childNodes);}
 });
 document.addEventListener("change",e=>{
  if(e.target.id==="picker")select(e.target.value,page);
@@ -514,6 +624,23 @@ document.addEventListener("submit",e=>{
   const buyers=old?workspace.data.buyers.map(item=>item.id===old.id?buyer:item):[...workspace.data.buyers,buyer];
   await saveWorkspace({...workspace.data,buyers});
   editingBuyer=null;render();banner("Buyer saved.");
+ });
+ if(id==="owner-scan")run(async()=>{
+  ownerScan=ownerScanValues(e.target);
+  if(e.submitter?.value==="listings"){
+   if(!ownerScan.city||!ownerScan.state)throw Error("Listing scans need a city and state.");
+   listingStatus="Scanning listings…";listingLeads=[];render();
+   try{const r=await api("/api/research","POST",{kind:"discover",city:ownerScan.city.replace(/(^|[\s-])\p{L}/gu,m=>m.toUpperCase()),state:ownerScan.state,minimumDays:90});
+    listingLeads=(r.listings||[]).slice(0,40);listingStatus="Checked "+r.scanned+" active listings. "+(listingLeads.length?"Showing foreclosures, short sales and listings with 90+ days on market plus a price cut.":"None matched. Try a bigger city.");
+   }catch(error){listingStatus=error.message;}
+   render();return;
+  }
+  if(!ownerScan.zip&&!ownerScan.city)throw Error("Enter a city or a ZIP code to scan.");
+  ownerStatus="Scanning property records…";ownerLeads=[];render();
+  try{const r=await api("/api/research","POST",{kind:"owner-scan",...ownerScan});
+   ownerLeads=r.leads||[];ownerStatus="Checked "+r.scanned+" property records. "+(ownerLeads.length?"Showing the "+ownerLeads.length+" strongest matches, highest score first.":"None scored high enough. Try a shorter ownership length, another ZIP, or turn off absentee-only.");
+  }catch(error){ownerStatus=error.message;}
+  render();
  });
  if(id==="discover")run(async()=>{
   searchFilters=filterValues(e.target);
