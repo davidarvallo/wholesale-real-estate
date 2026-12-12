@@ -140,7 +140,7 @@ function highestPotential() {
      spread===null?"Needs underwriting":money(spread)+" estimated assignment room at asking"
     )+'</small></div><button class="secondary" data-select="'+esc(row.id)+'">Analyze</button></div>').join("");
 }
-function nav(dest){page=dest;banner("");render();document.querySelector('.sidebar').classList.remove('open')}
+function nav(dest){page=dest;banner("");render();document.querySelector('.sidebar').classList.remove('open');if(!matchMedia("(prefers-reduced-motion: reduce)").matches)$("view").animate([{opacity:0,transform:"translateY(6px)"},{opacity:1,transform:"none"}],{duration:220,easing:"cubic-bezier(.2,.7,.2,1)"})}
 function field(label,key,value,type="text",extra=""){return '<label class="field"><span>'+esc(label)+'</span><input type="'+type+'" data-key="'+key+'" value="'+esc(value??"")+'" '+(type==="number"?'min="0"':'')+' '+extra+'></label>'}
 function stat(label,value,detail){return '<div class="card stat"><div class="stat-label">'+esc(label)+'</div><strong>'+esc(value)+'</strong><p>'+esc(detail)+'</p></div>'}
 function heading(title,subtitle){return '<div class="heading"><div><h1>'+title+'</h1><p>'+subtitle+'</p></div></div>'}
@@ -401,7 +401,7 @@ async function add(address,sourceUrl="",lead=null){
  }
  banner("Property saved.");
 }
-async function run(fn){if(busy)return;busy=true;try{await fn()}catch(e){banner(e.message,true)}finally{busy=false}}
+async function run(fn){if(busy)return;busy=true;document.body.classList.add("is-busy");$("view").setAttribute("aria-busy","true");try{await fn()}catch(e){banner(e.message,true)}finally{busy=false;document.body.classList.remove("is-busy");$("view").removeAttribute("aria-busy")}}
 document.addEventListener("click",e=>{
  const b=e.target.closest("button");if(!b)return;
  if(b.dataset.nav){nav(b.dataset.nav);return}if(b.dataset.select){select(b.dataset.select);return}
@@ -532,6 +532,8 @@ document.addEventListener("submit",e=>{
  if(id==="buyer")run(async()=>{if(draft.buyers.length>=100)throw Error("This deal has reached its buyer limit.");draft.buyers.push({name:f.get("name"),contact:f.get("contact"),maxPrice:num(f.get("maxPrice")),notes:f.get("notes"),verified:f.has("verified")} );await save();});
 });
 $("menu").addEventListener("click",()=>document.querySelector(".sidebar").classList.toggle("open"));
+$("scrim").addEventListener("click",()=>document.querySelector(".sidebar").classList.remove("open"));
+document.addEventListener("keydown",e=>{if(e.key==="Escape")document.querySelector(".sidebar").classList.remove("open")});
 render();run(async()=>{const [p,s]=await Promise.all([api("/api/properties"),api("/api/research"),loadWorkspace(),refreshUsage()]);rows=p;provider=s;if(p.length){selected=p[0].id;draft=structuredClone(p[0].data)}render();});
 
 
