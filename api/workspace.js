@@ -22,6 +22,8 @@ function validBuyer(buyer){
   str(buyer.contact,240)&&str(buyer.notes,1000)&&statuses.includes(buyer.status)&&date(buyer.followUp)&&
   amount(buyer.minPrice,100000000)&&amount(buyer.maxPrice,100000000)&&
   (buyer.minPrice===null||buyer.maxPrice===null||buyer.minPrice<=buyer.maxPrice)&&
+  (buyer.closeDays==null||Number.isInteger(buyer.closeDays)&&buyer.closeDays>=0&&buyer.closeDays<=365)&&
+  (buyer.fundsVerified===undefined||typeof buyer.fundsVerified==="boolean")&&
   typeof buyer.qualified==="boolean"&&str(buyer.state,2)&&(!buyer.state||/^[A-Z]{2}$/.test(buyer.state))&&
   Array.isArray(buyer.zips)&&buyer.zips.length<=25&&buyer.zips.every(zip=>/^\d{5}$/.test(zip))&&
   Array.isArray(buyer.types)&&buyer.types.length<=types.length&&buyer.types.every(type=>types.includes(type))&&

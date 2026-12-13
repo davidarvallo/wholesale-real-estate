@@ -134,7 +134,7 @@ function actionQueue(){
  return card("Due and overdue",list+(items.length>25?'<p class="muted">'+(items.length-25)+' additional tasks are due.</p>':"")||'<p class="muted">No follow-ups or deal deadlines due today.</p>');
 }
 function highestPotential() {
- return rows.filter(row => !["Closed","Passed"].includes(row.data.stage)).map(row => ({row,spread:evaluate(row.data).spread}))
+ return rows.filter(row => !["Closed","Passed"].includes(row.data.stage)).map(row => ({row,spread:dealWorkspaceMath(row.data).sellerCeiling===null?null:evaluate(row.data).spread}))
   .sort((a,b)=>(b.spread ?? -Infinity)-(a.spread ?? -Infinity)).slice(0,5).map(({row,spread}) =>
     '<div class="deal-row"><div><strong>'+esc(row.address)+'</strong><small>'+(
      spread===null?"Needs underwriting":money(spread)+" estimated assignment room at asking"
@@ -262,7 +262,7 @@ function render(){
  const p=current(),c=draft?evaluate(draft):null;
  if(page==="Overview"){
   const active=rows.filter(x=>["Qualified","Offer prepared","Under contract","Buyer review","Closing"].includes(x.data.stage));
-  h=heading("Deal command center","Find, evaluate and move properties through your wholesale pipeline.") +actionQueue()+'<section class="hero"><div class="hero-decoration"></div><div class="hero-content"><div class="eyebrow">PROPERTY INTAKE</div><h2>Every deal starts with an address.</h2><p>Submit a property to launch a new deal workspace.</p>'+intake()+'</div></section><div class="stats">'+stat("Properties tracked",rows.length,"Your property portfolio")+stat("Active opportunities",active.length,"Qualified or in progress")+stat("Target fee pipeline",money(active.reduce((n,x)=>n+x.data.fee,0)),"Unrealized targets")+stat("Closed deals",rows.filter(x=>x.data.stage==="Closed").length,"Marked closed")+'</div><div class="dashboard-grid">'+card("Highest-potential saved deals",highestPotential()||'<div class="empty-state"><h3>No properties yet</h3><p>Add an address above to build your pipeline.</p></div>')+card("Action center",rows.slice(0,4).map(rowHTML).join("")+'<div class="action-item"><span class="action-circle amber"></span><div><strong>Property data '+(provider.rentcast?'connected':'setup')+'</strong><small>'+(provider.rentcast?'Live research available':'RentCast API key required')+'</small></div></div><button class="secondary full" data-nav="Settings">Review integrations</button>')+'</div>'+discoveryCard();
+  h=heading("Deal command center","Find, evaluate and move properties through your wholesale pipeline.") +actionQueue()+'<section class="hero"><div class="hero-decoration"></div><div class="hero-content"><div class="eyebrow">PROPERTY INTAKE</div><h2>Every deal starts with an address.</h2><p>Check an address to start a deal, or browse for leads.</p>'+intake()+'<div class="deal-jumps"><button class="secondary" data-nav="Discover">Find deals</button></div></div></section><div class="stats">'+stat("Properties tracked",rows.length,"Your property portfolio")+stat("Active opportunities",active.length,"Qualified or in progress")+stat("Target fee pipeline",money(active.reduce((n,x)=>n+x.data.fee,0)),"Unrealized targets")+stat("Closed deals",rows.filter(x=>x.data.stage==="Closed").length,"Marked closed")+'</div><div class="dashboard-grid">'+card("Highest-potential saved deals",highestPotential()||'<div class="empty-state"><h3>No properties yet</h3><p>Add an address above to build your pipeline.</p></div>')+card("Action center",rows.slice(0,4).map(rowHTML).join("")+'<div class="action-item"><span class="action-circle amber"></span><div><strong>Property data '+(provider.rentcast?'connected':'setup')+'</strong><small>'+(provider.rentcast?'Live research available':'RentCast API key required')+'</small></div></div><button class="secondary full" data-nav="Settings">Review integrations</button>')+'</div>'+discoveryCard();
  } else if(page==="Properties"){
   h=heading("Properties","All submitted opportunities and research records.")+card("Add property",intake())+card("Saved properties",rows.length?rows.map(rowHTML).join(""):'<p class="muted">No saved properties yet.</p>');
  }else if(page==="Discover"){
@@ -293,12 +293,13 @@ function render(){
  else if(page==="Deal analyzer"||page==="People"||page==="Documents"){
   h=heading(page,p?esc(p.address):"Choose a property to begin.")+(p&&draft?picker():promptEmpty());
   if(p&&draft&&c&&page==="Deal analyzer"){
-   h+='<div class="stats" id="stats">'+calcStats(c)+'</div>';
-   h+='<div id="deal-snapshot">'+dealSnapshot(draft)+'</div>'+listingReview(p,draft)+blockerCard(draft)+upfrontCard(draft)+briefingCard(draft);
+   h+=card("1. Deal summary",'<div id="deal-workspace-summary">'+workspaceSummary(draft)+'</div>');
+   h+='<div class="dashboard-grid equal" id="deal-math">'+card("Valuation & renovation",'<div class="grid2">'+field("Asking price","asking",draft.asking,"number")+field("Subject square feet","sqft",draft.sqft,"number")+field("Value after repairs (blank to use comps)","arv",draft.arv,"number")+field("Estimated repairs","repairs",draft.repairs,"number")+'</div>'+field("ARV evidence","arvSource",draft.arvSource)+field("Repair evidence","repairSource",draft.repairSource)+'<div id="repair-estimator">'+repairEstimator(draft)+'</div>')+card("Offer economics",'<div class="grid2">'+[["Buyer closing costs","closingCosts"],["Holding costs","holdingCosts"],["Resale costs","resaleCosts"],["Investor profit target","investorProfit"],["Assignment fee","fee"],["Opening discount (%)","openingDiscount"]].map(([l,k])=>field(l,k,draft[k],"number")).join("")+'</div><div class="result"><span>Spread at asking price</span><strong id="spread">'+money(dealWorkspaceMath(draft).sellerCeiling===null?null:c.spread)+'</strong></div>')+'</div>';
+   h+=card("Comparable sales",'<p class="muted">Three sourced, renovated sold comps are required for a comp estimate. Verify condition and similarity.</p>'+draft.comps.map((x,i)=>'<div class="deal-row"><div><strong>'+esc(x.address)+'</strong><small>'+money(x.price)+' · '+x.sqft+' sqft · '+esc(x.soldDate)+' · '+esc(x.source)+'</small></div><button class="secondary" data-comp-remove="'+i+'">Remove</button></div>').join("")+'<form id="comp"><div class="grid3">'+field("Address","comp-address","","text",'name="address" required')+field("Sold price","comp-price","","number",'name="price" required min="1"')+field("Square feet","comp-sqft","","number",'name="sqft" required min="1"')+field("Sold date","comp-date","","date",'name="soldDate" required')+field("Source","comp-source","","text",'name="source" required')+'<label class="check"><input type="checkbox" name="renovated"> Renovated condition verified</label></div><button class="secondary">＋ Add comp</button></form>');
+   h+='<div id="deal-buyers">'+directoryMatches(p,draft)+'</div><div id="deal-paperwork">'+assignmentCard(draft)+'</div>';
+   h+='<div id="deal-evidence"><div id="deal-snapshot">'+dealSnapshot(draft)+'</div>'+listingReview(p,draft)+blockerCard(draft)+upfrontCard(draft)+briefingCard(draft)+'</div>';
    h+=screeningCard(draft);
    h+=card("Property intelligence",'<button class="secondary" data-act="research" '+(!provider.rentcast?"disabled":"")+'>Research this property (up to 2 requests)</button><p class="muted">'+(draft.provider?'Data retrieved '+esc(draft.provider.fetchedAt):"No provider evidence stored. Connect RentCast or enter verified evidence manually.")+'</p>'+(draft.provider?'<details><summary>Raw provider data and comparable listings</summary><pre>'+esc(JSON.stringify(draft.provider,null,2))+'</pre></details><p class="muted">Provider market estimate must be reviewed before entering ARV.</p>':""));
-   h+='<div class="dashboard-grid equal">'+card("Valuation & renovation",'<div class="grid2">'+field("Asking price","asking",draft.asking,"number")+field("Subject square feet","sqft",draft.sqft,"number")+field("ARV (blank to use comps)","arv",draft.arv,"number")+field("Estimated repairs","repairs",draft.repairs,"number")+'</div>'+field("ARV evidence","arvSource",draft.arvSource)+field("Repair evidence","repairSource",draft.repairSource)+'<div id="repair-estimator">'+repairEstimator(draft)+'</div>')+card("Offer economics",'<div class="grid2">'+[["Buyer closing costs","closingCosts"],["Holding costs","holdingCosts"],["Resale costs","resaleCosts"],["Investor profit target","investorProfit"],["Assignment fee","fee"],["Opening discount (%)","openingDiscount"]].map(([l,k])=>field(l,k,draft[k],"number")).join("")+'</div><div class="result"><span>Spread at asking price</span><strong id="spread">'+money(c.spread)+'</strong></div>')+'</div>';
-   h+=card("Comparable sales",'<p class="muted">Three sourced, renovated sold comps are required for a comp estimate. Verify condition and similarity.</p>'+draft.comps.map((x,i)=>'<div class="deal-row"><div><strong>'+esc(x.address)+'</strong><small>'+money(x.price)+' · '+x.sqft+' sqft · '+esc(x.soldDate)+' · '+esc(x.source)+'</small></div><button class="secondary" data-comp-remove="'+i+'">Remove</button></div>').join("")+'<form id="comp"><div class="grid3">'+field("Address","comp-address","","text",'name="address" required')+field("Sold price","comp-price","","number",'name="price" required min="1"')+field("Square feet","comp-sqft","","number",'name="sqft" required min="1"')+field("Sold date","comp-date","","date",'name="soldDate" required')+field("Source","comp-source","","text",'name="source" required')+'<label class="check"><input type="checkbox" name="renovated"> Renovated condition verified</label></div><button class="secondary">＋ Add comp</button></form>');
    h+=outreachCard(p,draft);
    h+=card("Next decision",'<div class="grid2"><label class="field"><span>Stage</span><select data-key="stage">'+stages.map(s=>'<option '+(s===draft.stage?'selected':'')+'>'+s+'</option>').join("")+'</select></label>'+field("Next action","nextStep",draft.nextStep)+field("Deadline","deadline",draft.deadline,"date")+'</div><label class="field"><span>Research & negotiation notes</span><textarea rows="4" data-key="notes">'+esc(draft.notes)+'</textarea></label><button class="primary" data-act="save">Save deal</button>');
   }else if(p&&draft&&page==="People"){
@@ -346,22 +347,60 @@ function buyerDirectory(){
  field("Target ZIPs, separated by commas","directory-zips",b.zips?.join(", ")||"","text",'name="zips" maxlength="175"')+
  input("minPrice","Minimum buyer price","number")+input("maxPrice","Maximum buyer price","number")+
  select("repairTolerance","Repair tolerance",{unknown:"Unknown",standard:"Standard fixer",major:"Major rehab accepted"})+
- input("notes","Criteria and verification notes","text",'maxlength="1000"')+'</div><div class="grid2">'+Object.entries(propertyLabels).map(([key,value])=>
+ input("closeDays","Days buyer needs to close","number",'max="365" step="1"')+input("notes","Criteria and verification notes","text",'maxlength="1000"')+'</div><div class="grid2">'+Object.entries(propertyLabels).map(([key,value])=>
  '<label class="check"><input type="checkbox" name="types" value="'+key+'" '+(b.types?.includes(key)?"checked":"")+'>'+value+'</label>').join("")+
- '<label class="check"><input type="checkbox" name="qualified" '+(b.qualified?"checked":"")+' > Buyer qualified</label></div><button class="primary">Save buyer</button></form>';
+ '<label class="check"><input type="checkbox" name="qualified" '+(b.qualified?"checked":"")+' > Buyer qualified</label><label class="check"><input type="checkbox" name="fundsVerified" '+(b.fundsVerified?"checked":"")+'> Funds verified</label></div><button class="primary">Save buyer</button></form>';
  const list=workspace.data.buyers.map(buyer=>'<div class="deal-row"><div><strong>'+esc(buyer.name)+'</strong><small>'+esc([labels[buyer.status],buyer.state,buyer.zips.join(", "),buyer.followUp?"Follow-up "+buyer.followUp:""].filter(Boolean).join(" · "))+'</small></div><button class="secondary" data-directory-edit="'+esc(buyer.id)+'">Edit buyer</button></div>').join("");
  const importPreview=buyerImport.length?'<p>'+buyerImport.length+' buyers ready to import as unqualified. Confirm their criteria before matching.</p><button class="primary" data-save-import="1">Import buyers</button> <button class="secondary" data-cancel-import="1">Cancel</button>':"";
  const template="data:text/csv;charset=utf-8,"+encodeURIComponent("name,contact,state,zips,max_price,notes\n");
  const importer=card("Import buyers from CSV",'<p><a download="buyer-import-template.csv" href="'+esc(template)+'">Download CSV template</a></p><form id="buyer-import"><label class="field"><span>Buyer CSV</span><input type="file" name="csv" accept=".csv,text/csv" required></label><button class="secondary">Preview import</button></form>'+importPreview);
  return title+importer+card("Saved buyers",list||'<p>No buyers saved yet.</p>')+card(b.id?"Edit buyer":"Add a buyer",form+(b.id?'<button class="secondary" data-directory-edit="">Add another buyer</button>':""));
 }
+function workspaceSummary(d){
+ const math=dealWorkspaceMath(d),decision=dealWorkspaceDecision(d,math);
+ const next=assignmentDates(d.assignmentTracker)[0];
+ const metric=(label,value)=>'<div><span>'+esc(label)+'</span><strong>'+esc(value)+'</strong></div>';
+ const details=[
+  ["After-repair value basis",math.basis?.source||"Not supported yet"],
+  ["Repairs",money(d.repairs)],["Buyer closing costs",money(d.closingCosts)],
+  ["Holding costs",money(d.holdingCosts)],["Resale costs",money(d.resaleCosts)],
+  ["End buyer’s target profit",money(d.investorProfit)],["Your target assignment fee",money(d.fee)]
+ ].map(([label,value])=>'<dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd>').join("");
+ const range=math.downsideCeiling===null||math.sellerCeiling<=0?"":"<p>If repairs cost $10,000 more, the seller ceiling is <strong>"+(math.downsideCeiling>0?money(math.downsideCeiling):"not viable")+"</strong>.</p>";
+ return '<div class="deal-verdict"><span class="badge">'+esc(decision.verdict)+'</span><p>'+esc(decision.reason)+' <strong>'+esc(decision.next)+'</strong></p></div>'+
+  '<div class="deal-metrics">'+metric("Value after repairs",money(math.basis?.value))+metric("Buyer price ceiling",math.buyerCeiling>0?money(math.buyerCeiling):"—")+
+  metric("Seller offer ceiling",math.sellerCeiling>0?money(math.sellerCeiling):"—")+metric("Target assignment fee",money(d.fee))+'</div>'+
+  '<p class="muted">Planning estimates, not a firm offer. Check costs and repair evidence, including any zero amounts.</p>'+
+  (next?'<p><strong>Next closing milestone:</strong> '+esc(next.label)+' · <time datetime="'+esc(next.date)+'">'+esc(next.date)+'</time></p>':'')+
+  '<div class="deal-jumps"><a class="primary" href="#'+decision.target+'">Go to next step</a><a class="secondary" href="#deal-buyers">Find matching buyers</a><a class="secondary" href="#deal-paperwork">Track paperwork</a></div>'+
+  '<details class="deal-details"><summary>Show the math</summary><dl>'+details+'</dl>'+range+
+  (d.repairSource?.trim()?'<p class="muted">Repair evidence: '+esc(d.repairSource)+'</p>':'<p class="muted">Repair evidence not recorded.</p>')+
+  '<a href="#deal-math">Edit amounts and evidence</a></details>';
+}
+function assignmentCard(d){
+ const t=d.assignmentTracker||{},checks=t.checks||{},milestones=t.milestones||{};
+ const checkList=assignmentChecks.map(([key,label])=>'<label class="check"><input type="checkbox" name="'+key+'" '+(checks[key]?"checked":"")+'>'+esc(label)+'</label>').join("");
+ const dates=assignmentMilestones.map(([key,label])=>'<div class="deal-milestone">'+field(label+" date","assignment-"+key,milestones[key]?.date,"date",'name="'+key+'-date"')+
+  '<label class="check"><input type="checkbox" name="'+key+'-done" '+(milestones[key]?.done?"checked":"")+'>'+esc(label)+' complete</label></div>').join("");
+ return card("3. Paperwork & dates",'<p class="muted">Track paperwork you already have. Nothing is generated, signed, or sent here. Confirm applicable rules and approved forms before marketing or signing.</p><form id="assignment-tracker">'+
+  field("Signed seller contract price (optional)","assignment-price",t.contractPrice,"number",'name="contractPrice" max="100000000" step="0.01"')+
+  '<div class="deal-checks">'+checkList+'</div><div class="grid2">'+dates+'</div><button class="primary">Save paperwork and dates</button></form>');
+}
 function directoryMatches(property,d){
- if(!workspace)return "";
- const linked=new Set(d.buyers.map(buyer=>buyer.directoryId));
- const matches=workspace.data.buyers.filter(buyer=>!linked.has(buyer.id)).map(buyer=>({buyer,status:buyerFit(buyer,property.address,d)}))
-  .filter(match=>["match","review"].includes(match.status)).sort((a,b)=>Number(b.status==="match")-Number(a.status==="match"));
- const list=matches.slice(0,15).map(({buyer,status})=>'<div class="deal-row"><div><strong>'+esc(buyer.name)+'</strong><small>'+esc(status==="match"?"Criteria match":"Needs criteria review")+' · Max '+money(buyer.maxPrice)+'</small></div><button class="secondary" data-directory-link="'+esc(buyer.id)+'">Link to deal</button></div>').join("");
- return card("Buyer directory matches",list||'<p>No eligible buyers yet. Add a qualified buyer and their ZIPs, budget, property types, and repair tolerance.</p>')+'<button class="secondary" data-nav="Buyers">Open buyer directory</button>';
+ if(!workspace)return card("2. Find matching buyers",'<p class="muted">'+esc(workspaceError||"Buyer directory is loading.")+'</p>');
+ const matches=workspaceBuyerMatches(workspace.data.buyers,property.address,d);
+ const statuses={new:"No interest recorded",contacted:"Contacted",interested:"Interested",ready:"Ready to buy"};
+ const list=matches.slice(0,15).map(({buyer,needs,reasons})=>'<div class="deal-row deal-match"><div><strong>'+esc(buyer.name)+'</strong><small>'+esc(reasons.join(" · ")||"Criteria not confirmed")+'</small>'+
+  (needs.length?'<small>Verify '+esc(needs.join(", "))+'</small>':"")+'<small>Directory: '+esc(statuses[buyer.status]||"No interest recorded")+
+  ' · '+(buyer.fundsVerified?"Funds marked verified":"Funds not verified")+'</small></div><button class="secondary" data-directory-link="'+esc(buyer.id)+'">Link to deal</button></div>').join("");
+ const linked=d.buyers||[];
+ const linkedList=linked.map(b=>'<div class="deal-row"><div><strong>'+esc(b.name)+'</strong><small>Deal status: '+esc(b.status||"New")+'</small></div></div>').join("");
+ const price=matches[0]||null;
+ return card("2. Find matching buyers",'<p class="muted">Matches are screened against your buyer directory, not commitments. Linking never contacts a buyer.'+
+  (price?.price!=null?" Price used for matching: "+esc(money(price.price))+" ("+esc(price.priceSource)+").":"")+'</p>'+
+  (list||'<p>No unlinked buyers match the available criteria. Review your directory or the deal inputs.</p>')+
+  (linkedList?'<h3>Linked to this deal</h3>'+linkedList:"")+
+  '<div class="deal-jumps"><button class="secondary" data-nav="Buyers">Open buyer directory</button><button class="secondary" data-nav="People">Manage deal contacts</button></div>');
 }
 function blockerCard(d){
  const items=dealBlockers(d);
@@ -467,7 +506,6 @@ function screeningCard(d){
 }
 
 function ready(){const c=evaluate(draft);return c.maxOffer!==null&&c.maxOffer>0&&draft.repairSource.trim()&&(draft.arv===null?c.compArv!==null:draft.arvSource.trim())}
-function calcStats(c){return stat("Estimated ARV",money(c.arv),draft.arv!==null?"Manual estimate":"Renovated comp estimate")+stat("Opening offer",money(c.opening),"Negotiation discount")+stat("Maximum seller offer",money(c.maxOffer),"After costs & fee")+stat("Buyer ceiling",money(c.buyerCeiling),"After investor profit")}
 function documentText(){const c=evaluate(draft);return ["PRELIMINARY OFFER WORKSHEET — FOR REVIEW ONLY","Property: "+current().address,"Seller: "+(draft.seller.name||"To be verified"),"Opening offer: "+money(c.opening),"Maximum seller offer: "+money(c.maxOffer),"Target assignment fee: "+money(draft.fee),"ARV evidence: "+(draft.arvSource||"Selected renovated comps"),"Repair evidence: "+draft.repairSource,"Proposed terms for professional review: price, inspection, earnest money, assignment rights, disclosures, closing date, title review.","Obtain attorney-reviewed local documents and authorization before execution."].join("\n\n")}
 async function save(d=draft,p=current()){
  if(!p||!d)return;
@@ -568,7 +606,18 @@ document.addEventListener("input",e=>{
  let value=el.type==="checkbox"?el.checked:el.type==="number"?num(el.value):el.value;
  if(el.type==="number"&&!["asking","arv","repairs"].includes(k))value=value??0;
  if(k.startsWith("seller."))draft.seller[k.split(".")[1]]=value;else draft[k]=value;
- if($("deal-snapshot")){$("deal-snapshot").innerHTML=dealSnapshot(draft);} if($("stats")){$("stats").innerHTML=calcStats(evaluate(draft));$("spread").textContent=money(evaluate(draft).spread)}if($("repair-estimator")&&e.target.id!=="rehab-level"&&["sqft","arv","arvSource","landStatus","repairs","fee"].includes(k)){const fresh=document.createElement("div");fresh.innerHTML=repairEstimator(draft);$("repair-estimator").replaceChildren(...fresh.childNodes);}
+ if($("deal-snapshot"))$("deal-snapshot").innerHTML=dealSnapshot(draft);
+ if($("spread"))$("spread").textContent=money(dealWorkspaceMath(draft).sellerCeiling===null?null:evaluate(draft).spread);
+ const relevant=["asking","sqft","arv","arvSource","landStatus","repairs","repairSource","closingCosts","holdingCosts","resaleCosts","investorProfit","fee","stage"];
+ if(relevant.includes(k)&&$("deal-workspace-summary")){
+  const detail=$("deal-workspace-summary").querySelector("details")?.open;
+  $("deal-workspace-summary").innerHTML=workspaceSummary(draft);
+  if(detail)$("deal-workspace-summary").querySelector("details").open=true;
+  if(["asking","fee"].includes(k)&&$("deal-buyers"))$("deal-buyers").innerHTML=directoryMatches(current(),draft);
+ }
+ if($("repair-estimator")&&["sqft","arv","arvSource","landStatus","repairs","fee"].includes(k)){
+  const fresh=document.createElement("div");fresh.innerHTML=repairEstimator(draft);$("repair-estimator").replaceChildren(...fresh.childNodes);
+ }
 });
 document.addEventListener("change",e=>{
  if(e.target.id==="picker")select(e.target.value,page);
@@ -597,6 +646,16 @@ document.addEventListener("submit",e=>{
   if(!file||typeof file.text!=="function"||file.size>200000)throw Error("Choose a buyer CSV under 200 KB.");
   buyerImport=parseBuyerCsv(await file.text());render();
  });
+ if(id==="assignment-tracker")run(async()=>{
+  if(!draft)return;
+  const checks=Object.fromEntries(assignmentChecks.map(([key])=>[key,f.has(key)]));
+  const milestones=Object.fromEntries(assignmentMilestones.map(([key,label])=>{
+   const date=String(f.get(key+"-date")||""),done=f.has(key+"-done");
+   if((date||done)&&!isDateOnly(date))throw Error("Enter a valid "+label.toLowerCase()+" date.");
+   return [key,{date,done}];
+  }));
+  await save({...draft,assignmentTracker:{contractPrice:num(String(f.get("contractPrice")||"")),checks,milestones}});
+ });
  if(id==="upfront-risk")run(async()=>{
   if(!draft)return;
   const upfrontRisk=Object.fromEntries(["earnestAtRisk","inspection","other"].map(key=>[key,num(String(f.get(key)||""))]));
@@ -621,7 +680,7 @@ document.addEventListener("submit",e=>{
   const old=workspace.data.buyers.find(item=>item.id===value("id"));
   const buyer={id:old?.id||crypto.randomUUID(),name:value("name"),contact:value("contact"),notes:value("notes"),
    status:value("status"),followUp:value("followUp"),state:value("state"),zips:[...new Set(value("zips").split(/[ ,]+/).filter(Boolean))],
-   types:f.getAll("types"),minPrice:num(value("minPrice")),maxPrice:num(value("maxPrice")),repairTolerance:value("repairTolerance"),qualified:f.has("qualified")};
+   types:f.getAll("types"),minPrice:num(value("minPrice")),maxPrice:num(value("maxPrice")),repairTolerance:value("repairTolerance"),qualified:f.has("qualified"),closeDays:num(value("closeDays")),fundsVerified:f.has("fundsVerified")};
   const buyers=old?workspace.data.buyers.map(item=>item.id===old.id?buyer:item):[...workspace.data.buyers,buyer];
   await saveWorkspace({...workspace.data,buyers});
   editingBuyer=null;render();banner("Buyer saved.");

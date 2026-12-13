@@ -342,3 +342,18 @@ dl>:nth-child(-n+2){border-top:0;padding-top:0}
 .nav[data-nav="Settings"]>span{--icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.75%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M4%206h9M19%206h1M4%2012h3M13%2012h7M4%2018h11M21%2018h-1%22%2F%3E%3Ccircle%20cx%3D%2216%22%20cy%3D%226%22%20r%3D%222.5%22%2F%3E%3Ccircle%20cx%3D%2210%22%20cy%3D%2212%22%20r%3D%222.5%22%2F%3E%3Ccircle%20cx%3D%2218%22%20cy%3D%2218%22%20r%3D%222.5%22%2F%3E%3C%2Fsvg%3E")}
 .nav[data-nav="Overview"]>span,.nav[data-nav="Properties"]>span,.nav[data-nav="Discover"]>span,.nav[data-nav="Deal analyzer"]>span,.nav[data-nav="Calculators"]>span,.nav[data-nav="People"]>span,.nav[data-nav="Buyers"]>span,.nav[data-nav="Pipeline"]>span,.nav[data-nav="Documents"]>span,.nav[data-nav="Learning"]>span,.nav[data-nav="Settings"]>span{font-size:0!important}
 .nav[data-nav="Overview"]>span::before,.nav[data-nav="Properties"]>span::before,.nav[data-nav="Discover"]>span::before,.nav[data-nav="Deal analyzer"]>span::before,.nav[data-nav="Calculators"]>span::before,.nav[data-nav="People"]>span::before,.nav[data-nav="Buyers"]>span::before,.nav[data-nav="Pipeline"]>span::before,.nav[data-nav="Documents"]>span::before,.nav[data-nav="Learning"]>span::before,.nav[data-nav="Settings"]>span::before{content:""}
+
+/* Deal workspace: decision and the next action stay together on mobile. */
+.deal-verdict p{margin:.6rem 0 1rem}
+.deal-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.65rem}
+.deal-metrics>div{display:grid;gap:.35rem;border:1px solid var(--border,#dedede);border-radius:.7rem;padding:.8rem;min-width:0}
+.deal-metrics span{font-size:.83rem}
+.deal-metrics strong{font-size:clamp(1rem,2vw,1.4rem);overflow-wrap:anywhere}
+.deal-jumps{display:flex;flex-wrap:wrap;gap:.5rem;margin:.75rem 0}
+.deal-jumps a{display:inline-flex;align-items:center;text-decoration:none}
+.deal-details{margin-top:.8rem}
+.deal-details summary{cursor:pointer;font-weight:600}
+.deal-checks{display:grid;gap:.45rem;margin:.75rem 0 1rem}
+.deal-milestone,.deal-match{margin-bottom:.55rem}
+#deal-math,#deal-buyers,#deal-paperwork,#deal-evidence{scroll-margin-top:5.5rem}
+@media(max-width:620px){.deal-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.deal-jumps>*{min-height:44px}.deal-match{flex-wrap:wrap}}
