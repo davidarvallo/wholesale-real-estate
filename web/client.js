@@ -218,10 +218,11 @@ function seventyRule(arv,repairs,fee,pct=70){
 function repairEstimator(d){
  const sqft=d.sqft>0?d.sqft:null;
  const options=rehabLevels.map(([key,label,rate])=>'<option value="'+key+'" '+(d.rehabLevel===key?"selected":"")+'>'+esc(label)+' · $'+rate+'/sqft'+(sqft?' ≈ '+money(sqft*rate):"")+'</option>').join("");
- const arv=evaluate(d).arv??(d.provider?.valuation?.price||null);
- const rule=seventyRule(arv,d.repairs,d.fee);
+ const basis=supportedOfferArv(d);
+ const rule=basis?seventyRule(basis.value,d.repairs,d.fee):null;
+ const status=basis?basis.source:("Add a supported after-repair value to see an offer ceiling."+(isManufactured(d)?" Confirm whether the land is owned or leased and enter ARV evidence.":""));
  return '<div class="grid2"><label class="field"><span>Repair estimate level</span><select id="rehab-level">'+options+'</select></label><div><button class="secondary" type="button" data-act="estimate-repairs" '+(sqft?"":"disabled")+'>Use this repair estimate</button><small>'+(sqft?"Rough estimate only. Get a contractor walkthrough before you offer.":"Enter subject square feet first.")+'</small></div></div>'+
- '<div class="result"><span>70% rule: most an investor pays (ARV × 70% − repairs)'+(d.arv===null&&arv?' · using provider estimate as ARV':'')+'</span><strong>'+money(rule?.investor)+'</strong></div><div class="result"><span>Your max offer to the seller (after your fee)</span><strong>'+money(rule?.seller)+'</strong></div>';
+ '<div class="result"><span>70% rule: most an investor pays (ARV × 70% − repairs)</span><strong>'+money(rule?.investor)+'</strong></div><div class="result"><span>Your max offer to the seller (after your fee)</span><strong>'+money(rule?.seller)+'</strong></div><p class="muted">'+esc(status)+'</p>';
 }
 
 // ---- Calculator suite ----
@@ -567,7 +568,7 @@ document.addEventListener("input",e=>{
  let value=el.type==="checkbox"?el.checked:el.type==="number"?num(el.value):el.value;
  if(el.type==="number"&&!["asking","arv","repairs"].includes(k))value=value??0;
  if(k.startsWith("seller."))draft.seller[k.split(".")[1]]=value;else draft[k]=value;
- if($("deal-snapshot")){$("deal-snapshot").innerHTML=dealSnapshot(draft);} if($("stats")){$("stats").innerHTML=calcStats(evaluate(draft));$("spread").textContent=money(evaluate(draft).spread)}if($("repair-estimator")&&e.target.id!=="rehab-level"&&["sqft","arv","repairs","fee"].includes(k)){const fresh=document.createElement("div");fresh.innerHTML=repairEstimator(draft);$("repair-estimator").replaceChildren(...fresh.childNodes);}
+ if($("deal-snapshot")){$("deal-snapshot").innerHTML=dealSnapshot(draft);} if($("stats")){$("stats").innerHTML=calcStats(evaluate(draft));$("spread").textContent=money(evaluate(draft).spread)}if($("repair-estimator")&&e.target.id!=="rehab-level"&&["sqft","arv","arvSource","landStatus","repairs","fee"].includes(k)){const fresh=document.createElement("div");fresh.innerHTML=repairEstimator(draft);$("repair-estimator").replaceChildren(...fresh.childNodes);}
 });
 document.addEventListener("change",e=>{
  if(e.target.id==="picker")select(e.target.value,page);
