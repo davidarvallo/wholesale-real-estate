@@ -112,10 +112,57 @@ function propertyFilters(){
  const f=searchFilters;
  const choice=(name,options)=>'<select name="'+name+'">'+Object.entries(options).map(([value,label])=>'<option value="'+value+'" '+(f[name]===value?"selected":"")+'>'+label+'</option>').join("")+'</select>';
  const check=(name,label,value=null)=>'<label class="check"><input type="checkbox" name="'+name+'" '+(value?'value="'+value+'"':"")+' '+((value?f.repairs.includes(value):f[name])?"checked":"")+'>'+label+'</label>';
- const number=(name,label)=>field(label,"filter-"+name,f[name],"number",'name="'+name+'" '+(name==="minBaths"?'step="0.5"':""));
- return '<details open><summary>Property and condition filters</summary><div class="grid2"><label class="field"><span>Property type</span>'+choice("propertyType",propertyLabels)+'</label><label class="field"><span>Land</span>'+choice("landStatus",{included:"Land included",leased:"Leased lot"})+'</label>'+
- number("maxPrice","Maximum asking price")+number("minBeds","Minimum bedrooms")+number("minBaths","Minimum bathrooms")+number("minSqft","Minimum square feet")+number("minDays","Minimum days listed")+'</div>'+
- '<div class="grid2">'+Object.entries(repairLabels).map(([key,label])=>check("repairs",label,key)).join("")+check("excludeMajor","Exclude major fire, foundation and structural damage")+check("priceCut","Require a recorded price cut")+'</div><p class="muted">Selected repair types match any choice. Other filters are required.</p></details>';
+ const savedMax=workspace?.data.buyBox?.maxPrice;
+ const hasSavedMax=Number.isInteger(savedMax)&&savedMax>0;
+ const number=(name,label,value,suggestion)=>'<div class="filter-number">'+
+  field(label,"filter-"+name,f[name],"number",'name="'+name+'" '+(name==="minBaths"?'step="0.5"':""))+
+  '<button type="button" class="filter-suggestion" data-filter-value="'+value+'" data-filter-name="'+name+'" aria-label="'+esc("Set "+label.toLowerCase()+" to "+suggestion)+'">'+esc(suggestion)+'</button></div>';
+ return '<details id="property-filter-details" open><summary>Property and condition filters</summary><div class="filter-scroll-wrap"><div id="property-filter-fields"><p class="muted filter-hint">Tap a starting value or enter your own. Leave a field blank to skip it.</p><div class="grid2"><label class="field"><span>Property type</span>'+choice("propertyType",propertyLabels)+'</label><label class="field"><span>Land</span>'+choice("landStatus",{included:"Land included",leased:"Leased lot"})+'</label>'+
+ number("maxPrice","Maximum asking price",hasSavedMax?savedMax:350000,hasSavedMax?money(savedMax)+" saved":money(350000)+" example")+number("minBeds","Minimum bedrooms",3,"3 beds")+number("minBaths","Minimum bathrooms",2,"2 baths")+number("minSqft","Minimum square feet",1000,"1,000 sq ft")+number("minDays","Minimum days listed",30,"30 days")+'</div>'+
+ '<div class="grid2">'+Object.entries(repairLabels).map(([key,label])=>check("repairs",label,key)).join("")+check("excludeMajor","Exclude major fire, foundation and structural damage")+check("priceCut","Require a recorded price cut")+'</div><p class="muted">Selected repair types match any choice. Other filters are required.</p></div><div id="property-filter-scrollbar" class="filter-scrollbar" role="scrollbar" aria-label="Scroll property filters" aria-controls="property-filter-fields" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0" hidden><span></span></div></div></details>';
+}
+function bindFilterScrollbar(previousTop){
+ const fields=$("property-filter-fields"),bar=$("property-filter-scrollbar");
+ if(!fields||!bar||typeof ResizeObserver!=="function")return;
+ fields.parentElement.classList.add("filter-scroll-enhanced");
+ const thumb=bar.firstElementChild;
+ let drag=null;
+ function sync(){
+  const max=fields.scrollHeight-fields.clientHeight;
+  bar.hidden=max<=0||!fields.clientHeight;
+  if(bar.hidden)return;
+  const progress=Math.max(0,Math.min(1,fields.scrollTop/max));
+  const height=Math.min(bar.clientHeight,Math.max(44,bar.clientHeight*fields.clientHeight/fields.scrollHeight));
+  thumb.style.height=height+"px";
+  thumb.style.top=progress*(bar.clientHeight-height)+"px";
+  bar.setAttribute("aria-valuenow",String(Math.round(progress*100)));
+ }
+ function move(clientY){
+  const track=bar.getBoundingClientRect(),travel=track.height-thumb.offsetHeight;
+  if(travel>0)fields.scrollTop=(clientY-track.top-drag.offset)/travel*(fields.scrollHeight-fields.clientHeight);
+ }
+ fields.scrollTop=previousTop;
+ fields.addEventListener("scroll",sync,{passive:true});
+ bar.addEventListener("pointerdown",e=>{
+  if(!e.isPrimary||e.button!==0)return;
+  const bounds=thumb.getBoundingClientRect(),onThumb=e.clientY>=bounds.top&&e.clientY<=bounds.bottom;
+  drag={id:e.pointerId,offset:onThumb?e.clientY-bounds.top:bounds.height/2};
+  bar.setPointerCapture(e.pointerId);
+  if(!onThumb)move(e.clientY);
+ });
+ bar.addEventListener("pointermove",e=>{if(drag?.id===e.pointerId)move(e.clientY);});
+ bar.addEventListener("lostpointercapture",e=>{if(drag?.id===e.pointerId)drag=null;});
+ bar.addEventListener("keydown",e=>{
+  const amount={ArrowUp:-40,ArrowDown:40,PageUp:-fields.clientHeight,PageDown:fields.clientHeight}[e.key];
+  if(amount!==undefined)fields.scrollTop+=amount;
+  else if(e.key==="Home")fields.scrollTop=0;
+  else if(e.key==="End")fields.scrollTop=fields.scrollHeight;
+  else return;
+  e.preventDefault();
+ });
+ filterResize=new ResizeObserver(sync);
+ filterResize.observe(fields);
+ sync();
 }
 function sourceSearch(query){
  return esc("https://www.google.com/search?"+new URLSearchParams({q:query}));
@@ -255,7 +302,12 @@ function calculatorPage(){
   box("rental","Rental cash flow",[["price","Purchase price"],["down","Down payment (%)"],["rate","Interest rate (%)"],["years","Loan term (years)"],["rent","Monthly rent"],["taxes","Property taxes per year"],["insurance","Insurance per year"],["hoa","HOA per month"],["vacancy","Vacancy (% of rent)"],["maintenance","Maintenance (% of rent)"],["management","Management (% of rent)"]],"For buy-and-hold buyers. Excludes closing costs and capital reserves.")+
   box("flip","Fix-and-flip profit",[["purchase","Purchase price"],["rehab","Rehab cost"],["resale","Resale price (ARV)"],["months","Months held"],["monthly","Holding cost per month"],["buyClosing","Buy closing costs (%)"],["sellClosing","Selling costs incl. agents (%)"]],"Shows what your end buyer earns, so you can price the deal for them.")+'</div>';
 }
+let filterResize;
 function render(){
+ const filterTop=$("property-filter-fields")?.scrollTop||0;
+ const filtersOpen=$("property-filter-details")?.open??true;
+ filterResize?.disconnect();
+ filterResize=null;
  $("nav").innerHTML=pages.map((p,i)=>'<button class="nav '+(p===page?"active":"")+'" data-nav="'+p+'"><span style="font-size:20px;width:22px">'+symbols[i]+'</span>'+p+'</button>').join("");
  $("crumb").textContent="Workspace / "+page;$("status").textContent=provider.rentcast?"Data connected":"Data setup needed";
  let h="";
@@ -311,7 +363,9 @@ function render(){
   }
  }else if(page==="Learning")h=heading("Learning center","Learn each step while working on your deals.")+'<div class="grid2">'+[["Acquisition","Verify ownership and seller circumstances, then evaluate property evidence."],["Comps & ARV","Use similar recent closed sales and verify renovated condition."],["Offer economics","Subtract repairs, resale, holding, closing costs and investor profit from ARV. Reserve your target fee."],["Disposition","Verify buyer criteria, funding and current interest."],["Contracts & closing","Obtain local review of assignability, disclosures, deadlines, escrow and title."],["Follow-ups","Track agreed next steps, dates and permitted communications."]].map(([t,b])=>card(t,'<p>'+b+'</p>')).join("")+'</div>';
  else if(page==="Settings")h=heading("Settings & integrations","Your project configuration and development roadmap.")+usageCard()+'<div class="grid2">'+card("Project configuration",'<dl><dt>Market</dt><dd>Nationwide, US</dd><dt>Monthly target</dt><dd>$100</dd><dt>Automation</dt><dd>Maximum permitted</dd><dt>Sourcing</dt><dd>On-market + off-market (planned)</dd><dt>Property types</dt><dd>All; type-specific underwriting required</dd><dt>Assignment fee</dt><dd>Flexible by deal</dd><dt>Outreach</dt><dd>Automated permitted initial outreach and follow-ups (planned)</dd><dt>Languages</dt><dd>English and Spanish</dd><dt>Acquisition</dt><dd>Assignment-first; minimal upfront capital</dd><dt>Purchase ceiling</dt><dd>Based on deal economics</dd><dt>Buyer network</dt><dd>Build our network and discover new buyers</dd><dt>Discovery</dt><dd>Public source search; automatic scans paused</dd></dl>')+card("Data & automation",'<div class="integration"><strong>RentCast API</strong><span class="badge">'+(provider.rentcast?"Connected":"Key required")+'</span></div><div class="integration"><strong>Request cap</strong><span class="badge">'+provider.monthlyLimit+'/month (shared with AI)</span></div><div class="integration"><strong>AI deal briefing</strong><span class="badge">Available with OpenAI key</span></div>'+["Seller skip tracing","Cash buyer discovery","Contract templates and e-signature","Recurring search workflows"].map(x=>'<div class="integration"><strong>'+x+'</strong><span class="badge">Planned</span></div>').join(""))+'</div>'+card("Connect property data",'<p>Configure the server secret RENTCAST_API_KEY and set RENTCAST_MONTHLY_REQUEST_LIMIT to the provider plan. Set spending limits at the provider too.</p><a class="secondary" href="https://www.rentcast.io/api" target="_blank" rel="noreferrer">RentCast API</a>')+card("Development roadmap",'<p>1. Validate real property research and comps.<br>2. Add automated market scans and screening.<br>3. Build seller and cash buyer discovery.<br>4. Integrate AI negotiation, approvals and messages.<br>5. Add state-specific reviewed contracts, signing and closing.<br>6. Validate all workflows and cost limits.</p>');
- $("view").innerHTML=h; 
+ $("view").innerHTML=h;
+ if($("property-filter-details"))$("property-filter-details").open=filtersOpen;
+ bindFilterScrollbar(filterTop);
 }
 
 // Screening scenarios, deliberately not verified ARV or repair quotes.
@@ -553,6 +607,14 @@ document.addEventListener("click",e=>{
  if(b.dataset.dueDeal){select(b.dataset.dueDeal,b.dataset.duePage);return;}
  if(b.dataset.dueBuyer){editingBuyer=b.dataset.dueBuyer;nav("Buyers");return;}
 
+ if(b.dataset.filterName){
+  const input=b.form?.elements.namedItem(b.dataset.filterName);
+  if(input){
+   input.value=b.dataset.filterValue;
+   input.dispatchEvent(new Event("change",{bubbles:true}));
+  }
+  return;
+ }
  if(b.dataset.buyBox){
   if(b.dataset.buyBox==="save"){const filters=filterValues(b.form);searchFilters=filters;run(()=>saveWorkspace({...workspace.data,buyBox:filters}));}
   else{searchFilters=b.dataset.buyBox==="load"&&workspace?.data.buyBox?structuredClone(workspace.data.buyBox):resetBuyBox();render();}

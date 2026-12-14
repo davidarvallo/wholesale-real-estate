@@ -357,3 +357,26 @@ dl>:nth-child(-n+2){border-top:0;padding-top:0}
 .deal-milestone,.deal-match{margin-bottom:.55rem}
 #deal-math,#deal-buyers,#deal-paperwork,#deal-evidence{scroll-margin-top:5.5rem}
 @media(max-width:620px){.deal-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.deal-jumps>*{min-height:44px}.deal-match{flex-wrap:wrap}}
+
+
+/* Quick-fill values are optional and never change the filters on their own. */
+.filter-hint{margin-top:6px}
+.filter-number{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:6px;align-items:end}
+.filter-suggestion{min-height:44px;padding:2px 8px;margin-bottom:4px;border:1px solid var(--line-strong);border-radius:var(--radius-sm);background:var(--surface-2);font-size:12px;line-height:1.15;color:var(--ink-2);max-width:105px}
+.filter-suggestion:hover,.filter-suggestion:active{background:var(--surface-3);color:var(--ink)}
+
+/* Keep the filter actions outside the scroll area on phones. */
+.filter-scrollbar{display:none}
+@media(max-width:760px){
+ .filter-scroll-wrap{position:relative;margin:8px 0 12px}
+ .filter-scroll-enhanced{padding-right:28px}
+ #property-filter-fields{max-height:clamp(230px,52vh,420px);max-height:clamp(230px,52svh,420px);overflow-y:auto;padding:4px 6px 10px}
+ .filter-scroll-enhanced>#property-filter-fields{scrollbar-width:none}
+ .filter-scroll-enhanced>#property-filter-fields::-webkit-scrollbar{display:none}
+ #property-filter-fields>.grid2{margin-top:8px}
+ .filter-scrollbar:not([hidden]){display:block;position:absolute;inset:0 0 0 auto;width:28px;touch-action:none;cursor:ns-resize;border-radius:8px}
+ .filter-scrollbar::before,.filter-scrollbar>span::before{content:"";position:absolute;inset:0 9px;border-radius:999px;background:var(--surface-3)}
+ .filter-scrollbar>span{position:absolute;left:0;right:0}
+ .filter-scrollbar>span::before{background:var(--muted)}
+ .filter-scrollbar:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+}
